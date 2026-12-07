@@ -24,6 +24,7 @@ import io.github.kotlinmania.kmpy.lang.PyByteArray
 import io.github.kotlinmania.kmpy.lang.PyBytesMatch
 import io.github.kotlinmania.kmpy.lang.PyBytesRegex
 import io.github.kotlinmania.kmpy.lang.PyDynamicAttrs
+import io.github.kotlinmania.kmpy.lang.PyUnicodeEncodeError
 import io.github.kotlinmania.kmpy.lang.PyVarargCallable
 import io.github.kotlinmania.kmpy.lang.pyBytesDecode
 import io.github.kotlinmania.kmpy.lang.pyRepr
@@ -37,7 +38,7 @@ val headerFieldRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
@@ -93,7 +94,7 @@ val requestLineRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
@@ -137,7 +138,7 @@ val statusLineRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
@@ -275,7 +276,7 @@ val chunkHeaderRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }

@@ -5,6 +5,7 @@ package io.github.kotlinmania.h11
 
 import io.github.kotlinmania.kmpy.lang.PyBytesMatch
 import io.github.kotlinmania.kmpy.lang.PyBytesRegex
+import io.github.kotlinmania.kmpy.lang.PyUnicodeEncodeError
 import io.github.kotlinmania.kmpy.lang.pyBytes
 import io.github.kotlinmania.kmpy.lang.pyRepr
 
@@ -174,7 +175,7 @@ fun bytesify(s: Any): ByteArray {
                 ByteArray(encStr.length) { encIdx ->
                     val encCode = encStr[encIdx].code
                     if (encCode > 127) {
-                        throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                        throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                     }
                     encCode.toByte()
                 }

@@ -6,6 +6,7 @@ package io.github.kotlinmania.h11
 import io.github.kotlinmania.kmpy.lang.PyByteArray
 import io.github.kotlinmania.kmpy.lang.PyBytesRegex
 import io.github.kotlinmania.kmpy.lang.PyBytesSet
+import io.github.kotlinmania.kmpy.lang.PyUnicodeEncodeError
 import io.github.kotlinmania.kmpy.lang.pyAsIterable
 import io.github.kotlinmania.kmpy.lang.pyBytesCompare
 import io.github.kotlinmania.kmpy.lang.pyBytesLower
@@ -80,7 +81,7 @@ private val fieldNameRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
@@ -94,7 +95,7 @@ private val fieldValueRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }

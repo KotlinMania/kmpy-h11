@@ -10,6 +10,7 @@ package io.github.kotlinmania.h11
 // Don't subclass these. Stuff will break.
 
 import io.github.kotlinmania.kmpy.lang.PyBytesRegex
+import io.github.kotlinmania.kmpy.lang.PyUnicodeEncodeError
 import io.github.kotlinmania.kmpy.lang.pyRepr
 // Everything in __all__ gets re-exported as part of the h11 public API.
 
@@ -21,7 +22,7 @@ val methodRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
@@ -36,7 +37,7 @@ val requestTargetRe: PyBytesRegex =
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }

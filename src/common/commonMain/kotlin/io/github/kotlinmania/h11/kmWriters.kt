@@ -11,6 +11,7 @@ package io.github.kotlinmania.h11
 // - a writer
 // - or, for body writers, a dict of framin-dependent writer factories
 
+import io.github.kotlinmania.kmpy.lang.PyUnicodeEncodeError
 import io.github.kotlinmania.kmpy.lang.PyVarargCallable
 import io.github.kotlinmania.kmpy.lang.pyBytesFormat
 
@@ -73,7 +74,7 @@ fun writeAnyResponse(response: Any, write: Writer) {
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
-                    throw IllegalArgumentException("UnicodeEncodeError: ascii codec can't encode character")
+                    throw PyUnicodeEncodeError("UnicodeEncodeError: ascii codec can't encode character")
                 }
                 encCode.toByte()
             }
