@@ -67,7 +67,6 @@ open class LocalProtocolError(
 ) : ProtocolError(msg, errorStatusHint) {
     // py name: _reraise_as_remote_protocol_error
     internal fun kmReraiseAsRemoteProtocolError(): Nothing {
-        throw RemoteProtocolError(message.orEmpty(), errorStatusHint)
         // After catching a LocalProtocolError, use this method to re-raise it
         // as a RemoteProtocolError. This method must be called from inside an
         // except: block.
@@ -84,6 +83,7 @@ open class LocalProtocolError(
         // the new type explicitly.
         // On py3, the traceback is part of the exception object, so our
         // in-place modification preserved it and we can just re-raise:
+        throw RemoteProtocolError(message.orEmpty(), errorStatusHint)
     }
 }
 
@@ -165,6 +165,7 @@ open class Sentinel {
 // returns bytes.
 fun bytesify(s: Any): ByteArray {
     var currentS: Any? = s
+    // Fast-path:
     if (currentS is ByteArray) {
         return currentS
     }
@@ -185,5 +186,4 @@ fun bytesify(s: Any): ByteArray {
         throw IllegalArgumentException("expected bytes-like object, not int")
     }
     return pyBytes(currentS)
-    // Fast-path:
 }

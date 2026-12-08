@@ -143,7 +143,7 @@ class Headers(
     fun repr(): String = "<Headers(${pyRepr(this.toMutableList())})>"
 
     // py name: __getitem__
-    operator fun get(idx: Int): List<ByteArray> {
+    operator fun get(idx: Int): List<ByteArray> { // type: ignore[override]
         val unpackName: List<ByteArray> = kmFullItems[idx]
         if (unpackName.size != 3) {
             throw IllegalArgumentException("Expected 3 values to unpack")
@@ -151,7 +151,6 @@ class Headers(
         val name: ByteArray = unpackName[1]
         val value: ByteArray = unpackName[2]
         return listOf(name, value)
-        // type: ignore[override]
     }
 
     // py name: raw_items
@@ -172,6 +171,9 @@ fun normalizeAndValidate(headers: Any, kmParsed: Boolean = false): Headers {
         val entryPair = pyUnpackPair(entry)
         var name: Any? = entryPair.first
         var value: Any? = entryPair.second
+        // For headers coming out of the parser, we can safely skip some steps,
+        // because it always returns bytes and has already run these regexes
+        // over the data:
         if (!(kmParsed)) {
             name = bytesify(checkNotNull(name))
             value = bytesify(checkNotNull(value))
@@ -206,9 +208,15 @@ fun normalizeAndValidate(headers: Any, kmParsed: Boolean = false): Headers {
                 throw LocalProtocolError("conflicting Content-Length headers")
             }
         } else if (name.contentEquals("transfer-encoding".encodeToByteArray())) {
+            // "A server that receives a request message with a transfer coding
+            // it does not understand SHOULD respond with 501 (Not
+            // Implemented)."
+            // https://tools.ietf.org/html/rfc7230#section-3.3.1
             if (sawTransferEncoding) {
                 throw LocalProtocolError("multiple Transfer-Encoding headers", errorStatusHint = 501)
             }
+            // "All transfer-coding names are case-insensitive"
+            // -- https://tools.ietf.org/html/rfc7230#section-4
             value = pyBytesLower(value)
             if (!value.contentEquals("chunked".encodeToByteArray())) {
                 throw LocalProtocolError("Only Transfer-Encoding: chunked is supported", errorStatusHint = 501)
@@ -220,35 +228,10 @@ fun normalizeAndValidate(headers: Any, kmParsed: Boolean = false): Headers {
         }
     }
     return Headers(newHeaders)
-    // For headers coming out of the parser, we can safely skip some steps,
-    // because it always returns bytes and has already run these regexes
-    // over the data:
-    // "A server that receives a request message with a transfer coding
-    // it does not understand SHOULD respond with 501 (Not
-    // Implemented)."
-    // https://tools.ietf.org/html/rfc7230#section-3.3.1
-    // "All transfer-coding names are case-insensitive"
-    // -- https://tools.ietf.org/html/rfc7230#section-4
 }
 
 // py name: get_comma_header
 fun getCommaHeader(headers: Headers, name: ByteArray): List<ByteArray> {
-    val out: MutableList<ByteArray> = mutableListOf()
-    for (entry in headers.kmFullItems) {
-        val foundName = entry[1]
-        var foundRawValue: ByteArray = entry[2]
-        if (foundName.contentEquals(name)) {
-            foundRawValue = pyBytesLower(foundRawValue)
-            for (foundSplitValueItem in pyBytesSplit(foundRawValue, ",".encodeToByteArray())) {
-                var foundSplitValue: ByteArray = foundSplitValueItem
-                foundSplitValue = pyBytesStrip(foundSplitValue)
-                if (foundSplitValue.isNotEmpty()) {
-                    out.add(foundSplitValue)
-                }
-            }
-        }
-    }
-    return out
     // Should only be used for headers whose value is a list of
     // comma-separated, case-insensitive values.
     //
@@ -284,11 +267,36 @@ fun getCommaHeader(headers: Headers, name: ByteArray): List<ByteArray> {
     // Expect: the only legal value is the literal string
     // "100-continue". Splitting on commas is harmless. Case insensitive.
     //
+    val out: MutableList<ByteArray> = mutableListOf()
+    for (entry in headers.kmFullItems) {
+        val foundName = entry[1]
+        var foundRawValue: ByteArray = entry[2]
+        if (foundName.contentEquals(name)) {
+            foundRawValue = pyBytesLower(foundRawValue)
+            for (foundSplitValueItem in pyBytesSplit(foundRawValue, ",".encodeToByteArray())) {
+                var foundSplitValue: ByteArray = foundSplitValueItem
+                foundSplitValue = pyBytesStrip(foundSplitValue)
+                if (foundSplitValue.isNotEmpty()) {
+                    out.add(foundSplitValue)
+                }
+            }
+        }
+    }
+    return out
 }
 
 // py name: set_comma_header
 // py parameter: new_values -> newValues
 fun setCommaHeader(headers: Headers, name: ByteArray, newValues: List<ByteArray>): Headers {
+    // The header name `name` is expected to be lower-case bytes.
+    //
+    // Note that when we store the header we use title casing for the header
+    // names, in order to match the conventional HTTP header style.
+    //
+    // Simply calling `.title()` is a blunt approach, but it's correct
+    // here given the cases where we're using `set_comma_header`...
+    //
+    // Connection, Content-Length, Transfer-Encoding.
     val newHeaders: MutableList<List<ByteArray>> = mutableListOf()
     for (entry in headers.kmFullItems) {
         val foundRawName = entry[0]
@@ -302,25 +310,16 @@ fun setCommaHeader(headers: Headers, name: ByteArray, newValues: List<ByteArray>
         newHeaders.add(listOf(pyBytesTitle(name), newValue))
     }
     return normalizeAndValidate(newHeaders)
-    // The header name `name` is expected to be lower-case bytes.
-    //
-    // Note that when we store the header we use title casing for the header
-    // names, in order to match the conventional HTTP header style.
-    //
-    // Simply calling `.title()` is a blunt approach, but it's correct
-    // here given the cases where we're using `set_comma_header`...
-    //
-    // Connection, Content-Length, Transfer-Encoding.
 }
 
 // py name: has_expect_100_continue
 fun hasExpect100Continue(request: Request): Boolean {
+    // https://tools.ietf.org/html/rfc7231#section-5.1.1
+    // "A server that receives a 100-continue expectation in an HTTP/1.0 request
+    // MUST ignore that expectation."
     if (pyBytesCompare(request.httpVersion, "1.1".encodeToByteArray()) < 0) {
         return false
     }
     val expect: List<ByteArray> = getCommaHeader(request.headers, "expect".encodeToByteArray())
     return expect.any { it.contentEquals("100-continue".encodeToByteArray()) }
-    // https://tools.ietf.org/html/rfc7231#section-5.1.1
-    // "A server that receives a 100-continue expectation in an HTTP/1.0 request
-    // MUST ignore that expectation."
 }

@@ -19,6 +19,9 @@ typealias Writer = (ByteArray) -> Any?
 
 // py name: write_headers
 fun writeHeaders(headers: Headers, write: Writer) {
+    // "Since the Host field-value is critical information for handling a
+    // request, a user agent SHOULD generate Host as the first header field
+    // following the request-line." - RFC 7230
     val rawItems: List<List<ByteArray>> = headers.kmFullItems
     for (entry in rawItems) {
         val rawName = entry[0]
@@ -37,9 +40,6 @@ fun writeHeaders(headers: Headers, write: Writer) {
         }
     }
     write("\r\n".encodeToByteArray())
-    // "Since the Host field-value is critical information for handling a
-    // request, a user agent SHOULD generate Host as the first header field
-    // following the request-line." - RFC 7230
 }
 
 // py name: write_request
@@ -79,6 +79,14 @@ fun writeAnyResponse(response: Any, write: Writer) {
                 encCode.toByte()
             }
         }
+    // We don't bother sending ascii status messages like "OK"; they're
+    // optional and ignored by the protocol. (But the space after the numeric
+    // status code is mandatory.)
+    //
+    // XX FIXME: could at least make an effort to pull out the status message
+    // from stdlib's http.HTTPStatus table. Or maybe just steal their enums
+    // (either by import or copy/paste). We already accept them as status codes
+    // since they're of type IntEnum < int.
     write(
         pyBytesFormat(
             "HTTP/1.1 %s %s\r\n".encodeToByteArray(),
@@ -100,14 +108,6 @@ fun writeAnyResponse(response: Any, write: Writer) {
         },
         write,
     )
-    // We don't bother sending ascii status messages like "OK"; they're
-    // optional and ignored by the protocol. (But the space after the numeric
-    // status code is mandatory.)
-    //
-    // XX FIXME: could at least make an effort to pull out the status message
-    // from stdlib's http.HTTPStatus table. Or maybe just steal their enums
-    // (either by import or copy/paste). We already accept them as status codes
-    // since they're of type IntEnum < int.
 }
 
 open class BodyWriter : PyVarargCallable {
@@ -119,10 +119,9 @@ open class BodyWriter : PyVarargCallable {
         } else if (event::class == EndOfMessage::class) {
             val eventTyped: EndOfMessage = event as EndOfMessage
             sendEom(eventTyped.headers, write)
-        } else {
+        } else { // pragma: no cover
             check(false)
         }
-        // pragma: no cover
     }
 
     // py name: send_data
@@ -174,14 +173,14 @@ class ContentLengthWriter(
 class ChunkedWriter : BodyWriter() {
     // py name: send_data
     override fun sendData(data: ByteArray, write: Writer) {
+        // if we encoded 0-length data in the naive way, it would look like an
+        // end-of-message.
         if (!(data.isNotEmpty())) {
             return
         }
         write(pyBytesFormat("%x\r\n".encodeToByteArray(), data.size))
         write(data)
         write("\r\n".encodeToByteArray())
-        // if we encoded 0-length data in the naive way, it would look like an
-        // end-of-message.
     }
 
     // py name: send_eom

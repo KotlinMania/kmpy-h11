@@ -81,48 +81,11 @@ fun kmKeepAlive(event: Any): Boolean {
 // py name: _body_framing
 // py parameter: request_method -> requestMethod
 fun kmBodyFraming(requestMethod: ByteArray, event: Any): List<Any?> {
-    check(event::class in listOf(Request::class, Response::class))
-    if (event::class == Response::class) {
-        val eventTyped: Response = event as Response
-        if (((eventTyped.statusCode in listOf(204, 304) || requestMethod.contentEquals("HEAD".encodeToByteArray()) || (requestMethod.contentEquals("CONNECT".encodeToByteArray()) && 200 <= eventTyped.statusCode && eventTyped.statusCode < 300)))) {
-            return listOf("content-length", listOf(0))
-        }
-        check(eventTyped.statusCode >= 200)
-    }
-    val transferEncodings: List<ByteArray> =
-        getCommaHeader(
-            when (event) {
-                is Request -> event.headers
-                is Response -> event.headers
-                else -> throw IllegalArgumentException("Unexpected variant for .headers")
-            },
-            "transfer-encoding".encodeToByteArray(),
-        )
-    if (transferEncodings.isNotEmpty()) {
-        check(transferEncodings.let { l -> listOf("chunked".encodeToByteArray()).let { r -> l.size == r.size && l.indices.all { i -> l[i].contentEquals(r[i]) } } })
-        return listOf("chunked", emptyList<Any?>())
-    }
-    val contentLengths: List<ByteArray> =
-        getCommaHeader(
-            when (event) {
-                is Request -> event.headers
-                is Response -> event.headers
-                else -> throw IllegalArgumentException("Unexpected variant for .headers")
-            },
-            "content-length".encodeToByteArray(),
-        )
-    if (contentLengths.isNotEmpty()) {
-        return listOf("content-length", listOf(pyToInt(contentLengths[0])))
-    }
-    if (event::class == Request::class) {
-        return listOf("content-length", listOf(0))
-    } else {
-        return listOf("http/1.0", emptyList<Any?>())
-    }
     // Called when we enter SEND_BODY to figure out framing information for
     // this body.
     //
     // These are the only two events that can trigger a SEND_BODY state:
+    check(event::class in listOf(Request::class, Response::class))
     // Returns one of:
     //
     // ("content-length", count)
@@ -136,12 +99,49 @@ fun kmBodyFraming(requestMethod: ByteArray, event: Any): List<Any?> {
     //
     // Step 1: some responses always have an empty body, regardless of what the
     // headers say.
-    // Section 3.3.3 also lists another case -- responses with status_code
-    // < 200. For us these are InformationalResponses, not Responses, so
-    // they can't get into this function in the first place.
+    if (event::class == Response::class) {
+        val eventTyped: Response = event as Response
+        if (((eventTyped.statusCode in listOf(204, 304) || requestMethod.contentEquals("HEAD".encodeToByteArray()) || (requestMethod.contentEquals("CONNECT".encodeToByteArray()) && 200 <= eventTyped.statusCode && eventTyped.statusCode < 300)))) {
+            return listOf("content-length", listOf(0))
+        }
+        // Section 3.3.3 also lists another case -- responses with status_code
+        // < 200. For us these are InformationalResponses, not Responses, so
+        // they can't get into this function in the first place.
+        check(eventTyped.statusCode >= 200)
+    }
     // Step 2: check for Transfer-Encoding (T-E beats C-L):
+    val transferEncodings: List<ByteArray> =
+        getCommaHeader(
+            when (event) {
+                is Request -> event.headers
+                is Response -> event.headers
+                else -> throw IllegalArgumentException("Unexpected variant for .headers")
+            },
+            "transfer-encoding".encodeToByteArray(),
+        )
+    if (transferEncodings.isNotEmpty()) {
+        check(transferEncodings.let { l -> listOf("chunked".encodeToByteArray()).let { r -> l.size == r.size && l.indices.all { i -> l[i].contentEquals(r[i]) } } })
+        return listOf("chunked", emptyList<Any?>())
+    }
     // Step 3: check for Content-Length
+    val contentLengths: List<ByteArray> =
+        getCommaHeader(
+            when (event) {
+                is Request -> event.headers
+                is Response -> event.headers
+                else -> throw IllegalArgumentException("Unexpected variant for .headers")
+            },
+            "content-length".encodeToByteArray(),
+        )
+    if (contentLengths.isNotEmpty()) {
+        return listOf("content-length", listOf(pyToInt(contentLengths[0])))
+    }
     // Step 4: no applicable headers; fallback/default depends on type
+    if (event::class == Request::class) {
+        return listOf("content-length", listOf(0))
+    } else {
+        return listOf("http/1.0", emptyList<Any?>())
+    }
 }
 
 // ###############################################################
@@ -187,6 +187,7 @@ class Connection(
 
     init {
         kmMaxIncompleteEventSize = maxIncompleteEventSize
+        // State and role tracking
         if (ourRole !in (listOf(CLIENT, SERVER) as Collection<*>)) {
             throw IllegalArgumentException("expected CLIENT or SERVER, not ${pyRepr(ourRole)}")
         }
@@ -197,26 +198,25 @@ class Connection(
             theirRole = CLIENT
         }
         kmCstate = ConnectionState()
-        kmWriter = kmGetIoObject(this.ourRole, null, WRITERS)
-        kmReader = kmGetIoObject(theirRole, null, READERS)
-        kmReceiveBuffer = ReceiveBuffer()
-        kmReceiveBufferClosed = false
-        theirHttpVersion = null
-        kmRequestMethod = null
-        clientIsWaitingFor100Continue = false
-        // State and role tracking
         // Callables for converting data->events or vice-versa given the
         // current state
+        kmWriter = kmGetIoObject(this.ourRole, null, WRITERS)
+        kmReader = kmGetIoObject(theirRole, null, READERS)
         // Holds any unprocessed received data
+        kmReceiveBuffer = ReceiveBuffer()
         // If this is true, then it indicates that the incoming connection was
         // closed *after* the end of whatever's in self._receive_buffer:
+        kmReceiveBufferClosed = false
         // Extra bits of state that don't fit into the state machine.
         //
         // These two are only used to interpret framing headers for figuring
         // out how to read/write response bodies. their_http_version is also
         // made available as a convenient public API.
+        theirHttpVersion = null
+        kmRequestMethod = null
         // This is pure flow-control and doesn't at all affect the set of legal
         // transitions, so no need to bother ConnectionState with it:
+        clientIsWaitingFor100Continue = false
     }
 
     /**
@@ -262,10 +262,10 @@ class Connection(
         val oldStates: MutableMap<Any, Any> = kmCstate.states.toMutableMap()
         kmCstate.startNextCycle()
         kmRequestMethod = null
-        check(!(clientIsWaitingFor100Continue))
-        kmRespondToStateChanges(oldStates)
         // self.their_http_version gets left alone, since it presumably lasts
         // beyond a single request/response cycle
+        check(!(clientIsWaitingFor100Continue))
+        kmRespondToStateChanges(oldStates)
     }
 
     // py name: _process_error
@@ -293,6 +293,8 @@ class Connection(
     // py name: _process_event
     private fun kmProcessEvent(role: Any, event: Event) {
         var currentEvent: Event = event
+        // First, pass the event through the state machine to make sure it
+        // succeeds.
         val oldStates: MutableMap<Any, Any> = kmCstate.states.toMutableMap()
         if (role === CLIENT && currentEvent::class == Request::class) {
             val currentEventTyped: Request = currentEvent as Request
@@ -308,6 +310,7 @@ class Connection(
             serverSwitchEvent = kmServerSwitchEvent(currentEvent)
         }
         kmCstate.processEvent(role, currentEvent::class, serverSwitchEvent)
+        // Then perform the updates triggered by it.
         if (currentEvent::class == Request::class) {
             val currentEventTyped: Request = currentEvent as Request
             kmRequestMethod = currentEventTyped.method
@@ -322,9 +325,16 @@ class Connection(
                     else -> throw IllegalArgumentException("Unexpected variant for .http_version")
                 }
         }
+        // Keep alive handling
+        //
+        // RFC 7230 doesn't really say what one should do if Connection: close
+        // shows up on a 1xx InformationalResponse. I think the idea is that
+        // this is not supposed to happen. In any case, if it does happen, we
+        // ignore it.
         if (currentEvent::class in listOf(Request::class, Response::class) && !(kmKeepAlive(currentEvent))) {
             kmCstate.processKeepAliveDisabled()
         }
+        // 100-continue
         if (currentEvent::class == Request::class && hasExpect100Continue((currentEvent as Request))) {
             clientIsWaitingFor100Continue = true
         }
@@ -335,40 +345,28 @@ class Connection(
             clientIsWaitingFor100Continue = false
         }
         kmRespondToStateChanges(oldStates, currentEvent)
-        // First, pass the event through the state machine to make sure it
-        // succeeds.
-        // Then perform the updates triggered by it.
-        // Keep alive handling
-        //
-        // RFC 7230 doesn't really say what one should do if Connection: close
-        // shows up on a 1xx InformationalResponse. I think the idea is that
-        // this is not supposed to happen. In any case, if it does happen, we
-        // ignore it.
-        // 100-continue
     }
 
     // py name: _get_io_object
     // py parameter: io_dict -> ioDict
     private fun kmGetIoObject(role: Any, event: Event?, ioDict: Map<Any, Any>): PyVarargCallable? {
+        // event may be None; it's only used when entering SEND_BODY
         val state: Any = kmCstate.states.getValue(role)
         if (state === SendBody) {
+            // Special case: the io_dict has a dict of reader/writer factories
+            // that depend on the request/response framing.
             val unpackFramingType: List<Any?> = kmBodyFraming((kmRequestMethod ?: ByteArray(0)), checkNotNull(event))
             if (unpackFramingType.size != 2) {
                 throw IllegalArgumentException("Expected 2 values to unpack")
             }
             val framingType: String = (unpackFramingType[0] as String)
             val args: Any = (unpackFramingType[1] as Any)
-            return pyAsVarargCallable(pyCallVararg((ioDict.getValue(SendBody) as Map<*, *>)[framingType], (args as List<Any?>)))
+            return pyAsVarargCallable(pyCallVararg((ioDict.getValue(SendBody) as Map<*, *>)[framingType], (args as List<Any?>))) // type: ignore[index]
         } else {
-            return pyAsVarargCallable(ioDict[listOf(role, state)])
+            // General case: the io_dict just has the appropriate reader/writer
+            // for this state
+            return pyAsVarargCallable(ioDict[listOf(role, state)]) // type: ignore[return-value]
         }
-        // event may be None; it's only used when entering SEND_BODY
-        // Special case: the io_dict has a dict of reader/writer factories
-        // that depend on the request/response framing.
-        // type: ignore[index]
-        // General case: the io_dict just has the appropriate reader/writer
-        // for this state
-        // type: ignore[return-value]
     }
 
     // This must be called after any action that might have caused
@@ -376,13 +374,13 @@ class Connection(
     // py name: _respond_to_state_changes
     // py parameter: old_states -> oldStates
     private fun kmRespondToStateChanges(oldStates: Map<Any, Any>, event: Event? = null) {
+        // Update reader/writer
         if (ourState != oldStates.getValue(ourRole)) {
             kmWriter = kmGetIoObject(ourRole, event, WRITERS)
         }
         if (theirState != oldStates.getValue(theirRole)) {
             kmReader = kmGetIoObject(theirRole, event, READERS)
         }
-        // Update reader/writer
     }
 
     /**
@@ -448,6 +446,10 @@ class Connection(
     // py name: _extract_next_receive_event
     private fun kmExtractNextReceiveEvent(): Any {
         val state: Any = theirState
+        // We don't pause immediately when they enter DONE, because even in
+        // DONE state we can still process a ConnectionClosed() event. But
+        // if we have data in our buffer, then we definitely aren't getting
+        // a ConnectionClosed() immediately and we need to pause.
         if (state === DONE && kmReceiveBuffer.bool()) {
             return PAUSED
         }
@@ -458,6 +460,10 @@ class Connection(
         var event: Any? = checkNotNull(kmReader).call(listOf(kmReceiveBuffer))
         if (event == null) {
             if (!(kmReceiveBuffer.bool()) && kmReceiveBufferClosed) {
+                // In some unusual cases (basically just HTTP/1.0 bodies), EOF
+                // triggers an actual protocol event; in that case, we want to
+                // return that event, and then the state will change and we'll
+                // get called again to generate the actual ConnectionClosed().
                 if ((pyGetAttr(checkNotNull(kmReader), "read_eof") != null)) {
                     event = pyCall0(pyGetAttr(checkNotNull(kmReader), "read_eof"))
                 } else {
@@ -468,16 +474,7 @@ class Connection(
         if (event == null) {
             event = NeedData
         }
-        return event
-        // We don't pause immediately when they enter DONE, because even in
-        // DONE state we can still process a ConnectionClosed() event. But
-        // if we have data in our buffer, then we definitely aren't getting
-        // a ConnectionClosed() immediately and we need to pause.
-        // In some unusual cases (basically just HTTP/1.0 bodies), EOF
-        // triggers an actual protocol event; in that case, we want to
-        // return that event, and then the state will change and we'll
-        // get called again to generate the actual ConnectionClosed().
-        // type: ignore[no-any-return]
+        return event // type: ignore[no-any-return]
     }
 
     /**
@@ -529,9 +526,13 @@ class Connection(
             }
             if (event === NeedData) {
                 if (kmReceiveBuffer.len() > kmMaxIncompleteEventSize) {
+                    // 431 is "Request header fields too large" which is pretty
+                    // much the only situation where we can get here
                     throw RemoteProtocolError("Receive buffer too long", errorStatusHint = 431)
                 }
                 if (kmReceiveBufferClosed) {
+                    // We're still trying to complete some event, but that's
+                    // never going to happen because no more data is coming
                     throw RemoteProtocolError("peer unexpectedly closed connection")
                 }
             }
@@ -544,10 +545,6 @@ class Connection(
                 throw exc
             }
         }
-        // 431 is "Request header fields too large" which is pretty
-        // much the only situation where we can get here
-        // We're still trying to complete some event, but that's
-        // never going to happen because no more data is coming
     }
 
     /**
@@ -596,11 +593,18 @@ class Connection(
                 val currentEventTyped: Response = currentEvent as Response
                 currentEvent = kmCleanUpResponseHeadersForSending(currentEventTyped)
             }
+            // We want to call _process_event before calling the writer,
+            // because if someone tries to do something invalid then this will
+            // give a sensible error message, while our writers all just assume
+            // they will only receive valid events. But, _process_event might
+            // change self._writer. So we have to do a little dance:
             val writer: PyVarargCallable? = kmWriter
             kmProcessEvent(ourRole, currentEvent)
             if (currentEvent::class == ConnectionClosed::class) {
                 return null
             } else {
+                // In any situation where writer is None, process_event should
+                // have raised ProtocolError
                 checkNotNull(writer)
                 val dataList: MutableList<ByteArray> = mutableListOf()
                 writer.call(listOf(currentEvent, { item: ByteArray -> dataList.add(item) }))
@@ -610,13 +614,6 @@ class Connection(
             kmProcessError(ourRole)
             throw err
         }
-        // We want to call _process_event before calling the writer,
-        // because if someone tries to do something invalid then this will
-        // give a sensible error message, while our writers all just assume
-        // they will only receive valid events. But, _process_event might
-        // change self._writer. So we have to do a little dance:
-        // In any situation where writer is None, process_event should
-        // have raised ProtocolError
     }
 
     /**
@@ -650,6 +647,13 @@ class Connection(
         check(response::class == Response::class)
         var headers: Headers = response.headers
         var needClose: Boolean = false
+        // HEAD requests need some special handling: they always act like they
+        // have Content-Length: 0, and that's how _body_framing treats
+        // them. But their headers are supposed to match what we would send if
+        // the request was a GET. (Technically there is one deviation allowed:
+        // we're allowed to leave out the framing headers -- see
+        // https://tools.ietf.org/html/rfc7231#section-4.3.2 . But it's just as
+        // easy to get them right.)
         var methodForChoosingHeaders: ByteArray = (kmRequestMethod ?: ByteArray(0))
         if (methodForChoosingHeaders.contentEquals("HEAD".encodeToByteArray())) {
             methodForChoosingHeaders = "GET".encodeToByteArray()
@@ -660,9 +664,28 @@ class Connection(
         }
         val framingType: String = (unpackFramingType[0] as String)
         if (framingType in listOf("chunked", "http/1.0")) {
+            // This response has a body of unknown length.
+            // If our peer is HTTP/1.1, we use Transfer-Encoding: chunked
+            // If our peer is HTTP/1.0, we use no framing headers, and close the
+            // connection afterwards.
+            //
+            // Make sure to clear Content-Length (in principle user could have
+            // set both and then we ignored Content-Length b/c
+            // Transfer-Encoding overwrote it -- this would be naughty of them,
+            // but the HTTP spec says that if our peer does this then we have
+            // to fix it instead of erroring out, so we'll accord the user the
+            // same respect).
             headers = setCommaHeader(headers, "content-length".encodeToByteArray(), mutableListOf())
             if (theirHttpVersion == null || pyBytesCompare(checkNotNull(theirHttpVersion), "1.1".encodeToByteArray()) < 0) {
+                // Either we never got a valid request and are sending back an
+                // error (their_http_version is None), so we assume the worst;
+                // or else we did get a valid HTTP/1.0 request, so we know that
+                // they don't understand chunked encoding.
                 headers = setCommaHeader(headers, "transfer-encoding".encodeToByteArray(), mutableListOf())
+                // This is actually redundant ATM, since currently we
+                // unconditionally disable keep-alive when talking to HTTP/1.0
+                // peers. But let's be defensive just in case we add
+                // Connection: keep-alive support later:
                 if (!kmRequestMethod.contentEquals("HEAD".encodeToByteArray())) {
                     needClose = true
                 }
@@ -671,38 +694,12 @@ class Connection(
             }
         }
         if (!(kmCstate.keepAlive) || needClose) {
+            // Make sure Connection: close is set
             val connection: PyBytesSet = PyBytesSet(getCommaHeader(headers, "connection".encodeToByteArray()))
             connection.remove("keep-alive".encodeToByteArray())
             connection.add("close".encodeToByteArray())
             headers = setCommaHeader(headers, "connection".encodeToByteArray(), pyBytesSorted(connection))
         }
         return Response(headers = headers, statusCode = response.statusCode, httpVersion = response.httpVersion, reason = response.reason)
-        // HEAD requests need some special handling: they always act like they
-        // have Content-Length: 0, and that's how _body_framing treats
-        // them. But their headers are supposed to match what we would send if
-        // the request was a GET. (Technically there is one deviation allowed:
-        // we're allowed to leave out the framing headers -- see
-        // https://tools.ietf.org/html/rfc7231#section-4.3.2 . But it's just as
-        // easy to get them right.)
-        // This response has a body of unknown length.
-        // If our peer is HTTP/1.1, we use Transfer-Encoding: chunked
-        // If our peer is HTTP/1.0, we use no framing headers, and close the
-        // connection afterwards.
-        //
-        // Make sure to clear Content-Length (in principle user could have
-        // set both and then we ignored Content-Length b/c
-        // Transfer-Encoding overwrote it -- this would be naughty of them,
-        // but the HTTP spec says that if our peer does this then we have
-        // to fix it instead of erroring out, so we'll accord the user the
-        // same respect).
-        // Either we never got a valid request and are sending back an
-        // error (their_http_version is None), so we assume the worst;
-        // or else we did get a valid HTTP/1.0 request, so we know that
-        // they don't understand chunked encoding.
-        // This is actually redundant ATM, since currently we
-        // unconditionally disable keep-alive when talking to HTTP/1.0
-        // peers. But let's be defensive just in case we add
-        // Connection: keep-alive support later:
-        // Make sure Connection: close is set
     }
 }

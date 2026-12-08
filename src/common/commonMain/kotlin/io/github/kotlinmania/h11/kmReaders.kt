@@ -60,6 +60,7 @@ fun kmObsoleteLineFold(lines: List<ByteArray>): List<ByteArray> =
                     throw LocalProtocolError("continuation line at start of headers")
                 }
                 if (!(last is PyByteArray)) {
+                    // Cast to a mutable type, avoiding copy on append to ensure O(n) time
                     last = PyByteArray((last as ByteArray))
                 }
                 last.extend(" ".encodeToByteArray())
@@ -74,7 +75,6 @@ fun kmObsoleteLineFold(lines: List<ByteArray>): List<ByteArray> =
         if (last != null) {
             yield(last.let { yv -> if (yv is PyByteArray) yv.toByteArray() else yv as ByteArray })
         }
-        // Cast to a mutable type, avoiding copy on append to ensure O(n) time
     }.toList()
 
 // py name: _decode_header_lines
@@ -315,14 +315,17 @@ class ChunkedReader :
                 return null
             }
         }
+        // else, fall through and read some more
         check(kmBytesToDiscard.contentEquals("".encodeToByteArray()))
         var chunkStart: Boolean = false
         if (kmBytesInChunk == 0) {
+            // We need to refill our chunk count
             val chunkHeader: PyByteArray? = buf.maybeExtractNextLine()
             if (chunkHeader == null) {
                 return null
             }
             val matches: Map<String, ByteArray> = validate(chunkHeaderRe, chunkHeader.toByteArray(), "illegal chunk header: {!r}", chunkHeader)
+            // XX FIXME: we discard chunk extensions. Does anyone care?
             kmBytesInChunk = pyBytesDecode(matches.getValue("chunk_size"), "ascii").toInt(16)
             if (kmBytesInChunk == 0) {
                 kmReadingTrailer = true
@@ -346,9 +349,6 @@ class ChunkedReader :
             chunkEnd = false
         }
         return Data(data = data.toByteArray(), chunkStart = chunkStart, chunkEnd = chunkEnd)
-        // else, fall through and read some more
-        // We need to refill our chunk count
-        // XX FIXME: we discard chunk extensions. Does anyone care?
     }
 
     // py name: read_eof

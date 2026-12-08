@@ -70,12 +70,12 @@ class ReceiveBuffer {
 
     // py name: _extract
     private fun kmExtract(count: Int): PyByteArray {
+        // extracting an initial slice of the data buffer and return it
         val out: PyByteArray = kmData.slice(end = count)
         kmData.delSlice(end = count)
         kmNextLineSearch = 0
         kmMultipleLinesSearch = 0
         return out
-        // extracting an initial slice of the data buffer and return it
     }
 
     /**
@@ -93,22 +93,23 @@ class ReceiveBuffer {
      * Extract the first line, if it is completed in the buffer.
      */
     fun maybeExtractNextLine(): PyByteArray? {
+        // Only search in buffer space that we've not already looked at.
         val searchStartIndex: Int = maxOf(0, kmNextLineSearch - 1)
         val partialIdx: Int = kmData.find("\r\n".encodeToByteArray(), start = searchStartIndex)
         if (partialIdx == -1) {
             kmNextLineSearch = kmData.size
             return null
         }
+        // + 2 is to compensate len(b"\r\n")
         val idx: Int = partialIdx + 2
         return kmExtract(idx)
-        // Only search in buffer space that we've not already looked at.
-        // + 2 is to compensate len(b"\r\n")
     }
 
     /**
      * Extract everything up to the first blank line, and return a list of lines.
      */
     fun maybeExtractLines(): List<PyByteArray>? {
+        // Handle the case where we have an immediate empty line.
         if (kmData.slice(end = 1).contentEquals("\n".encodeToByteArray())) {
             kmExtract(1)
             return mutableListOf()
@@ -117,11 +118,13 @@ class ReceiveBuffer {
             kmExtract(2)
             return mutableListOf()
         }
+        // Only search in buffer space that we've not already looked at.
         val match: PyBytesMatch? = blankLineRegex.search(kmData, pos = kmMultipleLinesSearch)
         if (match == null) {
             kmMultipleLinesSearch = maxOf(0, kmData.size - 2)
             return null
         }
+        // Truncate the buffer and return it.
         val idx: Int = match.span(0).last()
         val out: PyByteArray = kmExtract(idx)
         val lines: MutableList<PyByteArray> = out.split("\n".encodeToByteArray()).toMutableList()
@@ -137,9 +140,6 @@ class ReceiveBuffer {
             listVal.subList(s, e).clear()
         }
         return lines
-        // Handle the case where we have an immediate empty line.
-        // Only search in buffer space that we've not already looked at.
-        // Truncate the buffer and return it.
     }
 
     // In theory we should wait until `\r\n` before starting to validate
@@ -154,11 +154,11 @@ class ReceiveBuffer {
     // py name: is_next_line_obviously_invalid_request_line
     fun isNextLineObviouslyInvalidRequestLine(): Boolean {
         try {
+            // HTTP header line must not contain non-printable characters
+            // and should not start with a space
             return kmData[0] < 33
         } catch (_: IndexOutOfBoundsException) {
             return false
         }
-        // HTTP header line must not contain non-printable characters
-        // and should not start with a space
     }
 }

@@ -178,14 +178,14 @@ class ConnectionState {
         get() = backingMutableStates
 
     init {
-        keepAlive = true
-        backingMutablePendingSwitchProposals = mutableSetOf()
-        backingMutableStates = mapOf<Any, Any>(CLIENT to IDLE, SERVER to IDLE).toMutableMap()
         // Extra bits of state that don't quite fit into the state model.
         // If this is False then it enables the automatic DONE -> MUST_CLOSE
         // transition. Don't set this directly; call .keep_alive_disabled()
+        keepAlive = true
         // This is a subset of {UPGRADE, CONNECT}, containing the proposals
         // made by the client for switching protocols.
+        backingMutablePendingSwitchProposals = mutableSetOf()
+        backingMutableStates = mapOf<Any, Any>(CLIENT to IDLE, SERVER to IDLE).toMutableMap()
     }
 
     // py name: process_error
@@ -223,13 +223,13 @@ class ConnectionState {
             backingMutablePendingSwitchProposals = mutableSetOf()
         }
         kmFireEventTriggeredTransitions(role, kmEventType)
+        // Special case: the server state does get to see Request
+        // events.
         if (kmEventType == Request::class) {
             check(role === CLIENT)
             kmFireEventTriggeredTransitions(SERVER, listOf(Request::class, CLIENT))
         }
         kmFireStateTriggeredTransitions()
-        // Special case: the server state does get to see Request
-        // events.
     }
 
     // py name: _fire_event_triggered_transitions
@@ -285,8 +285,22 @@ class ConnectionState {
 
     // py name: _fire_state_triggered_transitions
     private fun kmFireStateTriggeredTransitions() {
+        // We apply these rules repeatedly until converging on a fixed point
         while (true) {
             val startStates: MutableMap<Any, Any> = backingMutableStates.toMutableMap()
+            // It could happen that both these special-case transitions are
+            // enabled at the same time:
+            //
+            // DONE -> MIGHT_SWITCH_PROTOCOL
+            // DONE -> MUST_CLOSE
+            //
+            // For example, this will always be true of a HTTP/1.0 client
+            // requesting CONNECT.  If this happens, the protocol switch takes
+            // priority. From there the client will either go to
+            // SWITCHED_PROTOCOL, in which case it's none of our business when
+            // they close the connection, or else the server will deny the
+            // request, in which case the client will go back to DONE and then
+            // from there to MUST_CLOSE.
             if (backingMutablePendingSwitchProposals.isNotEmpty()) {
                 if (backingMutableStates.getValue(CLIENT) === DONE) {
                     backingMutableStates[CLIENT] = MightSwitchProtocol
@@ -304,29 +318,15 @@ class ConnectionState {
                     }
                 }
             }
+            // Tabular state-triggered transitions
             val jointState: List<Any> = listOf(backingMutableStates.getValue(CLIENT), backingMutableStates.getValue(SERVER))
             val changes: Map<Any, Any> = STATE_TRIGGERED_TRANSITIONS[jointState].orEmpty()
             backingMutableStates.putAll(changes)
             if (backingMutableStates == startStates) {
+                // Fixed point reached
                 return
             }
         }
-        // We apply these rules repeatedly until converging on a fixed point
-        // It could happen that both these special-case transitions are
-        // enabled at the same time:
-        //
-        // DONE -> MIGHT_SWITCH_PROTOCOL
-        // DONE -> MUST_CLOSE
-        //
-        // For example, this will always be true of a HTTP/1.0 client
-        // requesting CONNECT.  If this happens, the protocol switch takes
-        // priority. From there the client will either go to
-        // SWITCHED_PROTOCOL, in which case it's none of our business when
-        // they close the connection, or else the server will deny the
-        // request, in which case the client will go back to DONE and then
-        // from there to MUST_CLOSE.
-        // Tabular state-triggered transitions
-        // Fixed point reached
     }
 
     // py name: start_next_cycle
@@ -334,10 +334,10 @@ class ConnectionState {
         if (backingMutableStates != mapOf<Any, Any>(CLIENT to DONE, SERVER to DONE)) {
             throw LocalProtocolError("not in a reusable state. self.states=$backingMutableStates")
         }
+        // Can't reach DONE/DONE with any of these active, but still, let's be
+        // sure.
         check(keepAlive)
         check(!(backingMutablePendingSwitchProposals.isNotEmpty()))
         backingMutableStates = mapOf<Any, Any>(CLIENT to IDLE, SERVER to IDLE).toMutableMap()
-        // Can't reach DONE/DONE with any of these active, but still, let's be
-        // sure.
     }
 }

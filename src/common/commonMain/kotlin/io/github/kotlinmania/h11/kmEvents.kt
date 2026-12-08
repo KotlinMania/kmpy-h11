@@ -108,6 +108,11 @@ class Request(
             this.target = (target as ByteArray)
             this.httpVersion = (httpVersion as ByteArray)
         }
+        // "A server MUST respond with a 400 (Bad Request) status code to any
+        // HTTP/1.1 request message that lacks a Host header field and to any
+        // request message that contains more than one Host header field or a
+        // Host header field with an invalid field-value."
+        // -- https://tools.ietf.org/html/rfc7230#section-5.4
         var hostCount: Int = 0
         for (entry in this.headers) {
             val name = entry[0]
@@ -123,11 +128,6 @@ class Request(
         }
         validate(methodRe, this.method, "Illegal method characters")
         validate(requestTargetRe, this.target, "Illegal target characters")
-        // "A server MUST respond with a 400 (Bad Request) status code to any
-        // HTTP/1.1 request message that lacks a Host header field and to any
-        // request message that contains more than one Host header field or a
-        // Host header field with an invalid field-value."
-        // -- https://tools.ietf.org/html/rfc7230#section-5.4
         // This is an unhashable type.
     }
 
@@ -178,14 +178,14 @@ open class KmResponseBase(
             if (false) {
                 throw LocalProtocolError("status code must be integer")
             }
+            // Because IntEnum objects are instances of int, but aren't
+            // duck-compatible (sigh), see gh-72.
             this.statusCode = statusCode
         } else {
             this.reason = (reason as ByteArray)
             this.httpVersion = (httpVersion as ByteArray)
             this.statusCode = statusCode
         }
-        // Because IntEnum objects are instances of int, but aren't
-        // duck-compatible (sigh), see gh-72.
     }
 
     // py name: __post_init__
