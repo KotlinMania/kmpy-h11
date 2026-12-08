@@ -66,7 +66,7 @@ open class LocalProtocolError(
     errorStatusHint: Int = 400,
 ) : ProtocolError(msg, errorStatusHint) {
     // py name: _reraise_as_remote_protocol_error
-    internal fun reraiseAsRemoteProtocolError(): Nothing {
+    internal fun kmReraiseAsRemoteProtocolError(): Nothing {
         throw RemoteProtocolError(message.orEmpty(), errorStatusHint)
         // After catching a LocalProtocolError, use this method to re-raise it
         // as a RemoteProtocolError. This method must be called from inside an

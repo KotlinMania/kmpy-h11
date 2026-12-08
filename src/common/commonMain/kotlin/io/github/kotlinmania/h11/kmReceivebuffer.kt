@@ -48,13 +48,13 @@ import io.github.kotlinmania.kmpy.lang.PyRegex
 val blankLineRegex: PyBytesRegex = PyBytesRegex("\n\r?\n".encodeToByteArray(), PyRegex.MULTILINE)
 
 class ReceiveBuffer {
-    private val backingData: PyByteArray = PyByteArray()
-    private var backingNextLineSearch: Int = 0
-    private var backingMultipleLinesSearch: Int = 0
+    private val kmData: PyByteArray = PyByteArray()
+    private var kmNextLineSearch: Int = 0
+    private var kmMultipleLinesSearch: Int = 0
 
     // py name: __iadd__
     fun iadd(byteslike: Any): ReceiveBuffer {
-        backingData.extend(byteslike)
+        kmData.extend(byteslike)
         return this
     }
 
@@ -62,18 +62,18 @@ class ReceiveBuffer {
     fun bool(): Boolean = (this.len() != 0)
 
     // py name: __len__
-    fun len(): Int = backingData.size
+    fun len(): Int = kmData.size
 
     // for @property unprocessed_data
     // py name: __bytes__
-    fun bytes(): ByteArray = backingData.toByteArray()
+    fun bytes(): ByteArray = kmData.toByteArray()
 
     // py name: _extract
-    private fun extract(count: Int): PyByteArray {
-        val out: PyByteArray = backingData.slice(end = count)
-        backingData.delSlice(end = count)
-        backingNextLineSearch = 0
-        backingMultipleLinesSearch = 0
+    private fun kmExtract(count: Int): PyByteArray {
+        val out: PyByteArray = kmData.slice(end = count)
+        kmData.delSlice(end = count)
+        kmNextLineSearch = 0
+        kmMultipleLinesSearch = 0
         return out
         // extracting an initial slice of the data buffer and return it
     }
@@ -82,25 +82,25 @@ class ReceiveBuffer {
      * Extract a fixed number of bytes from the buffer.
      */
     fun maybeExtractAtMost(count: Int): PyByteArray? {
-        val out: PyByteArray = backingData.slice(end = count)
+        val out: PyByteArray = kmData.slice(end = count)
         if (!(out.isNotEmpty())) {
             return null
         }
-        return extract(count)
+        return kmExtract(count)
     }
 
     /**
      * Extract the first line, if it is completed in the buffer.
      */
     fun maybeExtractNextLine(): PyByteArray? {
-        val searchStartIndex: Int = maxOf(0, backingNextLineSearch - 1)
-        val partialIdx: Int = backingData.find("\r\n".encodeToByteArray(), start = searchStartIndex)
+        val searchStartIndex: Int = maxOf(0, kmNextLineSearch - 1)
+        val partialIdx: Int = kmData.find("\r\n".encodeToByteArray(), start = searchStartIndex)
         if (partialIdx == -1) {
-            backingNextLineSearch = backingData.size
+            kmNextLineSearch = kmData.size
             return null
         }
         val idx: Int = partialIdx + 2
-        return extract(idx)
+        return kmExtract(idx)
         // Only search in buffer space that we've not already looked at.
         // + 2 is to compensate len(b"\r\n")
     }
@@ -109,21 +109,21 @@ class ReceiveBuffer {
      * Extract everything up to the first blank line, and return a list of lines.
      */
     fun maybeExtractLines(): List<PyByteArray>? {
-        if (backingData.slice(end = 1).contentEquals("\n".encodeToByteArray())) {
-            extract(1)
+        if (kmData.slice(end = 1).contentEquals("\n".encodeToByteArray())) {
+            kmExtract(1)
             return mutableListOf()
         }
-        if (backingData.slice(end = 2).contentEquals("\r\n".encodeToByteArray())) {
-            extract(2)
+        if (kmData.slice(end = 2).contentEquals("\r\n".encodeToByteArray())) {
+            kmExtract(2)
             return mutableListOf()
         }
-        val match: PyBytesMatch? = blankLineRegex.search(backingData, pos = backingMultipleLinesSearch)
+        val match: PyBytesMatch? = blankLineRegex.search(kmData, pos = kmMultipleLinesSearch)
         if (match == null) {
-            backingMultipleLinesSearch = maxOf(0, backingData.size - 2)
+            kmMultipleLinesSearch = maxOf(0, kmData.size - 2)
             return null
         }
         val idx: Int = match.span(0).last()
-        val out: PyByteArray = extract(idx)
+        val out: PyByteArray = kmExtract(idx)
         val lines: MutableList<PyByteArray> = out.split("\n".encodeToByteArray()).toMutableList()
         for (line in lines) {
             if (line.endsWith("\r".encodeToByteArray())) {
@@ -154,7 +154,7 @@ class ReceiveBuffer {
     // py name: is_next_line_obviously_invalid_request_line
     fun isNextLineObviouslyInvalidRequestLine(): Boolean {
         try {
-            return backingData[0] < 33
+            return kmData[0] < 33
         } catch (_: IndexOutOfBoundsException) {
             return false
         }

@@ -19,7 +19,7 @@ typealias Writer = (ByteArray) -> Any?
 
 // py name: write_headers
 fun writeHeaders(headers: Headers, write: Writer) {
-    val rawItems: List<List<ByteArray>> = headers.backingFullItems
+    val rawItems: List<List<ByteArray>> = headers.kmFullItems
     for (entry in rawItems) {
         val rawName = entry[0]
         val name = entry[1]
@@ -149,12 +149,12 @@ open class BodyWriter : PyVarargCallable {
 class ContentLengthWriter(
     length: Int,
 ) : BodyWriter() {
-    private var backingLength: Int = length
+    private var kmLength: Int = length
 
     // py name: send_data
     override fun sendData(data: ByteArray, write: Writer) {
-        backingLength -= data.size
-        if (backingLength < 0) {
+        kmLength -= data.size
+        if (kmLength < 0) {
             throw LocalProtocolError("Too much data for declared Content-Length")
         }
         write(data)
@@ -162,7 +162,7 @@ class ContentLengthWriter(
 
     // py name: send_eom
     override fun sendEom(headers: Headers, write: Writer) {
-        if (backingLength != 0) {
+        if (kmLength != 0) {
             throw LocalProtocolError("Too little data for declared Content-Length")
         }
         if (headers.bool()) {

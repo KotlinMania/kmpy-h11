@@ -49,7 +49,7 @@ val headerFieldRe: PyBytesRegex =
 val obsFoldRe: PyBytesRegex = PyBytesRegex("[ \\t]+".encodeToByteArray())
 
 // py name: _obsolete_line_fold
-fun obsoleteLineFold(lines: List<ByteArray>): List<ByteArray> =
+fun kmObsoleteLineFold(lines: List<ByteArray>): List<ByteArray> =
     sequence {
         val it: Iterator<ByteArray> = lines.iterator()
         var last: Any? = null
@@ -78,9 +78,9 @@ fun obsoleteLineFold(lines: List<ByteArray>): List<ByteArray> =
     }.toList()
 
 // py name: _decode_header_lines
-fun decodeHeaderLines(lines: List<ByteArray>): List<List<ByteArray>> =
+fun kmDecodeHeaderLines(lines: List<ByteArray>): List<List<ByteArray>> =
     sequence {
-        for (line in obsoleteLineFold(lines)) {
+        for (line in kmObsoleteLineFold(lines)) {
             val matches: Map<String, ByteArray> = validate(headerFieldRe, line, "illegal header line: {!r}", line)
             yield(listOf(matches.getValue("field_name"), matches.getValue("field_value")))
         }
@@ -116,14 +116,14 @@ fun maybeReadFromIdleClient(buf: ReceiveBuffer): Request? {
     val matches: Map<String, ByteArray> = validate(requestLineRe, lines[0].toByteArray(), "illegal request line: {!r}", lines[0])
     return Request(
         headers =
-            decodeHeaderLines(
+            kmDecodeHeaderLines(
                 lines
                     .let { listVal ->
                         val s = (1).let { idx -> if (idx < 0) listVal.size + idx else idx }.coerceIn(0, listVal.size)
                         listVal.subList(s, listVal.size).toList()
                     }.map { it.toByteArray() },
             ).toMutableList(),
-        parsed = true,
+        kmParsed = true,
         method = checkNotNull(matches["method"]),
         target = checkNotNull(matches["target"]),
         httpVersion = (matches["http_version"] ?: "1.1".encodeToByteArray()),
@@ -166,14 +166,14 @@ fun maybeReadFromSendResponseServer(buf: ReceiveBuffer): Any? {
         InformationalResponse::class ->
             InformationalResponse(
                 headers =
-                    decodeHeaderLines(
+                    kmDecodeHeaderLines(
                         lines
                             .let { listVal ->
                                 val s = (1).let { idx -> if (idx < 0) listVal.size + idx else idx }.coerceIn(0, listVal.size)
                                 listVal.subList(s, listVal.size).toList()
                             }.map { it.toByteArray() },
                     ).toMutableList(),
-                parsed = true,
+                kmParsed = true,
                 statusCode = statusCode,
                 reason = reason,
                 httpVersion = httpVersion,
@@ -181,14 +181,14 @@ fun maybeReadFromSendResponseServer(buf: ReceiveBuffer): Any? {
         Response::class ->
             Response(
                 headers =
-                    decodeHeaderLines(
+                    kmDecodeHeaderLines(
                         lines
                             .let { listVal ->
                                 val s = (1).let { idx -> if (idx < 0) listVal.size + idx else idx }.coerceIn(0, listVal.size)
                                 listVal.subList(s, listVal.size).toList()
                             }.map { it.toByteArray() },
                     ).toMutableList(),
-                parsed = true,
+                kmParsed = true,
                 statusCode = statusCode,
                 reason = reason,
                 httpVersion = httpVersion,
@@ -201,19 +201,19 @@ class ContentLengthReader(
     length: Int,
 ) : PyDynamicAttrs,
     PyVarargCallable {
-    private val backingLength: Int = length
-    private var backingRemaining: Int = length
+    private val kmLength: Int = length
+    private var kmRemaining: Int = length
 
     // py name: __call__
     operator fun invoke(buf: ReceiveBuffer): Any? {
-        if (backingRemaining == 0) {
+        if (kmRemaining == 0) {
             return EndOfMessage()
         }
-        val data: PyByteArray? = buf.maybeExtractAtMost(backingRemaining)
+        val data: PyByteArray? = buf.maybeExtractAtMost(kmRemaining)
         if (data == null) {
             return null
         }
-        backingRemaining -= data.size
+        kmRemaining -= data.size
         return Data(data = data.toByteArray())
     }
 
@@ -221,7 +221,7 @@ class ContentLengthReader(
     fun readEof(): Nothing =
         throw RemoteProtocolError(
             run {
-                val posArgs = listOf<Any?>(backingLength - backingRemaining, backingLength)
+                val posArgs = listOf<Any?>(kmLength - kmRemaining, kmLength)
                 val kwArgs = emptyMap<String, Any?>()
                 var autoIdx = 0
                 val tmpl = "peer closed connection without sending complete message body " + "(received {} bytes, expected {})"
@@ -261,8 +261,8 @@ class ContentLengthReader(
 
     override fun pyGetAttrOrNull(name: String): Any? =
         when (name) {
-            "_length" -> backingLength
-            "_remaining" -> backingRemaining
+            "_length" -> kmLength
+            "_remaining" -> kmRemaining
             "read_eof" -> ::readEof
             else -> null
         }
@@ -286,61 +286,61 @@ val chunkHeaderRe: PyBytesRegex =
 class ChunkedReader :
     PyDynamicAttrs,
     PyVarargCallable {
-    private var backingBytesInChunk: Int = 0
-    private var backingBytesToDiscard: ByteArray = "".encodeToByteArray()
-    private var backingReadingTrailer: Boolean = false
+    private var kmBytesInChunk: Int = 0
+    private var kmBytesToDiscard: ByteArray = "".encodeToByteArray()
+    private var kmReadingTrailer: Boolean = false
 
     // After reading a chunk, we have to throw away the trailing \r\n.
     // This tracks the bytes that we need to match and throw away.
     // py name: __call__
     operator fun invoke(buf: ReceiveBuffer): Any? {
-        if (backingReadingTrailer) {
+        if (kmReadingTrailer) {
             val lines: List<PyByteArray>? = buf.maybeExtractLines()
             if (lines == null) {
                 return null
             }
-            return EndOfMessage(headers = decodeHeaderLines(lines.map { it.toByteArray() }).toMutableList())
+            return EndOfMessage(headers = kmDecodeHeaderLines(lines.map { it.toByteArray() }).toMutableList())
         }
         var data: PyByteArray? = null
-        if (backingBytesToDiscard.isNotEmpty()) {
-            data = buf.maybeExtractAtMost(backingBytesToDiscard.size)
+        if (kmBytesToDiscard.isNotEmpty()) {
+            data = buf.maybeExtractAtMost(kmBytesToDiscard.size)
             if (data == null) {
                 return null
             }
-            if (!data.contentEquals(backingBytesToDiscard.copyOfRange(0, data.size))) {
-                throw LocalProtocolError("malformed chunk footer: ${pyRepr(data)} (expected ${pyRepr(backingBytesToDiscard)})")
+            if (!data.contentEquals(kmBytesToDiscard.copyOfRange(0, data.size))) {
+                throw LocalProtocolError("malformed chunk footer: ${pyRepr(data)} (expected ${pyRepr(kmBytesToDiscard)})")
             }
-            backingBytesToDiscard = backingBytesToDiscard.copyOfRange(data.size, backingBytesToDiscard.size)
-            if (backingBytesToDiscard.isNotEmpty()) {
+            kmBytesToDiscard = kmBytesToDiscard.copyOfRange(data.size, kmBytesToDiscard.size)
+            if (kmBytesToDiscard.isNotEmpty()) {
                 return null
             }
         }
-        check(backingBytesToDiscard.contentEquals("".encodeToByteArray()))
+        check(kmBytesToDiscard.contentEquals("".encodeToByteArray()))
         var chunkStart: Boolean = false
-        if (backingBytesInChunk == 0) {
+        if (kmBytesInChunk == 0) {
             val chunkHeader: PyByteArray? = buf.maybeExtractNextLine()
             if (chunkHeader == null) {
                 return null
             }
             val matches: Map<String, ByteArray> = validate(chunkHeaderRe, chunkHeader.toByteArray(), "illegal chunk header: {!r}", chunkHeader)
-            backingBytesInChunk = pyBytesDecode(matches.getValue("chunk_size"), "ascii").toInt(16)
-            if (backingBytesInChunk == 0) {
-                backingReadingTrailer = true
+            kmBytesInChunk = pyBytesDecode(matches.getValue("chunk_size"), "ascii").toInt(16)
+            if (kmBytesInChunk == 0) {
+                kmReadingTrailer = true
                 return this(buf)
             }
             chunkStart = true
         } else {
             chunkStart = false
         }
-        check(backingBytesInChunk > 0)
-        data = buf.maybeExtractAtMost(backingBytesInChunk)
+        check(kmBytesInChunk > 0)
+        data = buf.maybeExtractAtMost(kmBytesInChunk)
         if (data == null) {
             return null
         }
-        backingBytesInChunk -= data.size
+        kmBytesInChunk -= data.size
         var chunkEnd: Boolean = false
-        if (backingBytesInChunk == 0) {
-            backingBytesToDiscard = "\r\n".encodeToByteArray()
+        if (kmBytesInChunk == 0) {
+            kmBytesToDiscard = "\r\n".encodeToByteArray()
             chunkEnd = true
         } else {
             chunkEnd = false
@@ -358,9 +358,9 @@ class ChunkedReader :
 
     override fun pyGetAttrOrNull(name: String): Any? =
         when (name) {
-            "_bytes_in_chunk" -> backingBytesInChunk
-            "_bytes_to_discard" -> backingBytesToDiscard
-            "_reading_trailer" -> backingReadingTrailer
+            "_bytes_in_chunk" -> kmBytesInChunk
+            "_bytes_to_discard" -> kmBytesToDiscard
+            "_reading_trailer" -> kmReadingTrailer
             "read_eof" -> ::readEof
             else -> null
         }

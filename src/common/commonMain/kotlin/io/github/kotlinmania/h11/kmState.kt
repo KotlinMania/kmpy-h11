@@ -149,15 +149,15 @@ object MightSwitchProtocol : Sentinel()
 object SwitchedProtocol : Sentinel()
 
 // py name: _SWITCH_UPGRADE
-object SwitchUpgrade : Sentinel()
+object KmSwitchUpgrade : Sentinel()
 
 // py name: _SWITCH_CONNECT
-object SwitchConnect : Sentinel()
+object KmSwitchConnect : Sentinel()
 
 typealias EventTransitionType = Map<Any, Map<Any, Map<Any, Any>>>
 
 // Special case: server sees client Request events, in this form
-val EVENT_TRIGGERED_TRANSITIONS: EventTransitionType = mapOf<Any, Map<Any, Map<Any, Any>>>(CLIENT to mapOf<Any, Map<Any, Any>>(IDLE to mapOf<Any, Any>(Request::class to SendBody, ConnectionClosed::class to CLOSED), SendBody to mapOf<Any, Any>(Data::class to SendBody, EndOfMessage::class to DONE), DONE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MustClose to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), CLOSED to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MightSwitchProtocol to emptyMap<Any, Any>(), SwitchedProtocol to emptyMap<Any, Any>(), ERROR to emptyMap<Any, Any>()), SERVER to mapOf<Any, Map<Any, Any>>(IDLE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED, Response::class to SendBody, listOf(Request::class, CLIENT) to SendResponse), SendResponse to mapOf<Any, Any>(InformationalResponse::class to SendResponse, Response::class to SendBody, listOf(InformationalResponse::class, SwitchUpgrade) to SwitchedProtocol, listOf(Response::class, SwitchConnect) to SwitchedProtocol), SendBody to mapOf<Any, Any>(Data::class to SendBody, EndOfMessage::class to DONE), DONE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MustClose to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), CLOSED to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), SwitchedProtocol to emptyMap<Any, Any>(), ERROR to emptyMap<Any, Any>()))
+val EVENT_TRIGGERED_TRANSITIONS: EventTransitionType = mapOf<Any, Map<Any, Map<Any, Any>>>(CLIENT to mapOf<Any, Map<Any, Any>>(IDLE to mapOf<Any, Any>(Request::class to SendBody, ConnectionClosed::class to CLOSED), SendBody to mapOf<Any, Any>(Data::class to SendBody, EndOfMessage::class to DONE), DONE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MustClose to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), CLOSED to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MightSwitchProtocol to emptyMap<Any, Any>(), SwitchedProtocol to emptyMap<Any, Any>(), ERROR to emptyMap<Any, Any>()), SERVER to mapOf<Any, Map<Any, Any>>(IDLE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED, Response::class to SendBody, listOf(Request::class, CLIENT) to SendResponse), SendResponse to mapOf<Any, Any>(InformationalResponse::class to SendResponse, Response::class to SendBody, listOf(InformationalResponse::class, KmSwitchUpgrade) to SwitchedProtocol, listOf(Response::class, KmSwitchConnect) to SwitchedProtocol), SendBody to mapOf<Any, Any>(Data::class to SendBody, EndOfMessage::class to DONE), DONE to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), MustClose to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), CLOSED to mapOf<Any, Any>(ConnectionClosed::class to CLOSED), SwitchedProtocol to emptyMap<Any, Any>(), ERROR to emptyMap<Any, Any>()))
 
 // NB: there are also some special-case state-triggered transitions hard-coded
 // into _fire_state_triggered_transitions below.
@@ -191,50 +191,50 @@ class ConnectionState {
     // py name: process_error
     fun processError(role: Any) {
         backingMutableStates[role] = ERROR
-        fireStateTriggeredTransitions()
+        kmFireStateTriggeredTransitions()
     }
 
     // py name: process_keep_alive_disabled
     fun processKeepAliveDisabled() {
         keepAlive = false
-        fireStateTriggeredTransitions()
+        kmFireStateTriggeredTransitions()
     }
 
     // py name: process_client_switch_proposal
     // py parameter: switch_event -> switchEvent
     fun processClientSwitchProposal(switchEvent: Any) {
         backingMutablePendingSwitchProposals.add(switchEvent)
-        fireStateTriggeredTransitions()
+        kmFireStateTriggeredTransitions()
     }
 
     // py name: process_event
     // py parameter: event_type -> eventType
     // py parameter: server_switch_event -> serverSwitchEvent
     fun processEvent(role: Any, eventType: Any, serverSwitchEvent: Any? = null) {
-        var eventTypeValue: Any = eventType
+        var kmEventType: Any = eventType
         if (serverSwitchEvent != null) {
             check(role === SERVER)
             if (serverSwitchEvent !in (backingMutablePendingSwitchProposals as Collection<*>)) {
                 throw LocalProtocolError("Received server _SWITCH_UPGRADE event without a pending proposal")
             }
-            eventTypeValue = listOf(eventType, serverSwitchEvent)
+            kmEventType = listOf(eventType, serverSwitchEvent)
         }
-        if (serverSwitchEvent == null && eventTypeValue == Response::class) {
+        if (serverSwitchEvent == null && kmEventType == Response::class) {
             backingMutablePendingSwitchProposals = mutableSetOf()
         }
-        fireEventTriggeredTransitions(role, eventTypeValue)
-        if (eventTypeValue == Request::class) {
+        kmFireEventTriggeredTransitions(role, kmEventType)
+        if (kmEventType == Request::class) {
             check(role === CLIENT)
-            fireEventTriggeredTransitions(SERVER, listOf(Request::class, CLIENT))
+            kmFireEventTriggeredTransitions(SERVER, listOf(Request::class, CLIENT))
         }
-        fireStateTriggeredTransitions()
+        kmFireStateTriggeredTransitions()
         // Special case: the server state does get to see Request
         // events.
     }
 
     // py name: _fire_event_triggered_transitions
     // py parameter: event_type -> eventType
-    private fun fireEventTriggeredTransitions(role: Any, eventType: Any) {
+    private fun kmFireEventTriggeredTransitions(role: Any, eventType: Any) {
         var currentEventType: Any? = eventType
         val state: Any = backingMutableStates.getValue(role)
         var newState: Any? = null
@@ -284,7 +284,7 @@ class ConnectionState {
     }
 
     // py name: _fire_state_triggered_transitions
-    private fun fireStateTriggeredTransitions() {
+    private fun kmFireStateTriggeredTransitions() {
         while (true) {
             val startStates: MutableMap<Any, Any> = backingMutableStates.toMutableMap()
             if (backingMutablePendingSwitchProposals.isNotEmpty()) {

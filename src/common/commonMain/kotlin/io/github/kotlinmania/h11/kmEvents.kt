@@ -86,7 +86,7 @@ class Request(
     headers: Any,
     target: Any,
     httpVersion: Any = "1.1".encodeToByteArray(),
-    parsed: Boolean = false,
+    kmParsed: Boolean = false,
 ) : Event() {
     val headers: Headers
     val method: ByteArray
@@ -97,9 +97,9 @@ class Request(
         if (headers is Headers) {
             this.headers = headers
         } else {
-            this.headers = normalizeAndValidate(headers, parsed = parsed)
+            this.headers = normalizeAndValidate(headers, kmParsed = kmParsed)
         }
-        if (!(parsed)) {
+        if (!(kmParsed)) {
             this.method = bytesify(method)
             this.target = bytesify(target)
             this.httpVersion = bytesify(httpVersion)
@@ -154,12 +154,12 @@ class Request(
 }
 
 // py name: _ResponseBase
-open class ResponseBase(
+open class KmResponseBase(
     headers: Any,
     statusCode: Int,
     httpVersion: Any = "1.1".encodeToByteArray(),
     reason: Any = "".encodeToByteArray(),
-    parsed: Boolean = false,
+    kmParsed: Boolean = false,
 ) : Event() {
     val headers: Headers
     val reason: ByteArray
@@ -170,9 +170,9 @@ open class ResponseBase(
         if (headers is Headers) {
             this.headers = headers
         } else {
-            this.headers = normalizeAndValidate(headers, parsed = parsed)
+            this.headers = normalizeAndValidate(headers, kmParsed = kmParsed)
         }
-        if (!(parsed)) {
+        if (!(kmParsed)) {
             this.reason = bytesify(reason)
             this.httpVersion = bytesify(httpVersion)
             if (false) {
@@ -199,7 +199,7 @@ open class ResponseBase(
         if (other == null || this::class != other::class) {
             return false
         }
-        val otherObj = other as ResponseBase
+        val otherObj = other as KmResponseBase
         return headers == otherObj.headers && reason.contentEquals(otherObj.reason) && httpVersion.contentEquals(otherObj.httpVersion) && statusCode == otherObj.statusCode
     }
 
@@ -248,8 +248,8 @@ class InformationalResponse(
     statusCode: Int,
     httpVersion: Any = "1.1".encodeToByteArray(),
     reason: Any = "".encodeToByteArray(),
-    parsed: Boolean = false,
-) : ResponseBase(headers, statusCode, httpVersion, reason, parsed) {
+    kmParsed: Boolean = false,
+) : KmResponseBase(headers, statusCode, httpVersion, reason, kmParsed) {
     init {
         postInit()
     }
@@ -332,8 +332,8 @@ class Response(
     statusCode: Int,
     httpVersion: Any = "1.1".encodeToByteArray(),
     reason: Any = "".encodeToByteArray(),
-    parsed: Boolean = false,
-) : ResponseBase(headers, statusCode, httpVersion, reason, parsed) {
+    kmParsed: Boolean = false,
+) : KmResponseBase(headers, statusCode, httpVersion, reason, kmParsed) {
     init {
         postInit()
     }
@@ -475,7 +475,7 @@ class Data(
  */
 class EndOfMessage(
     headers: Any? = null,
-    parsed: Boolean = false,
+    kmParsed: Boolean = false,
 ) : Event() {
     val headers: Headers
 
@@ -484,7 +484,7 @@ class EndOfMessage(
         if (currentHeaders == null) {
             currentHeaders = Headers(mutableListOf())
         } else if (!(currentHeaders is Headers)) {
-            currentHeaders = normalizeAndValidate(checkNotNull(currentHeaders), parsed = parsed)
+            currentHeaders = normalizeAndValidate(checkNotNull(currentHeaders), kmParsed = kmParsed)
         }
         this.headers = currentHeaders
         // This is an unhashable type.

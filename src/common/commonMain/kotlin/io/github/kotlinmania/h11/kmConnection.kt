@@ -50,7 +50,7 @@ val DEFAULT_MAX_INCOMPLETE_EVENT_SIZE: Int = 16 * 1024
 // - If someone says Connection: close, we will close
 // - If someone uses HTTP/1.0, we will close.
 // py name: _keep_alive
-fun keepAlive(event: Any): Boolean {
+fun kmKeepAlive(event: Any): Boolean {
     val connection: List<ByteArray> =
         getCommaHeader(
             when (event) {
@@ -80,7 +80,7 @@ fun keepAlive(event: Any): Boolean {
 
 // py name: _body_framing
 // py parameter: request_method -> requestMethod
-fun bodyFraming(requestMethod: ByteArray, event: Any): List<Any?> {
+fun kmBodyFraming(requestMethod: ByteArray, event: Any): List<Any?> {
     check(event::class in listOf(Request::class, Response::class))
     if (event::class == Response::class) {
         val eventTyped: Response = event as Response
@@ -168,7 +168,7 @@ class Connection(
     ourRole: Any,
     maxIncompleteEventSize: Int = DEFAULT_MAX_INCOMPLETE_EVENT_SIZE,
 ) {
-    private val backingMaxIncompleteEventSize: Int
+    private val kmMaxIncompleteEventSize: Int
     var ourRole: Any
     private var backingInitTheirRole: Any? = null
     var theirRole: Any
@@ -176,17 +176,17 @@ class Connection(
         set(value) {
             backingInitTheirRole = value
         }
-    private val backingCstate: ConnectionState
-    private var backingWriter: PyVarargCallable?
-    private var backingReader: PyVarargCallable?
-    private val backingReceiveBuffer: ReceiveBuffer
-    private var backingReceiveBufferClosed: Boolean
+    private val kmCstate: ConnectionState
+    private var kmWriter: PyVarargCallable?
+    private var kmReader: PyVarargCallable?
+    private val kmReceiveBuffer: ReceiveBuffer
+    private var kmReceiveBufferClosed: Boolean
     var theirHttpVersion: ByteArray?
-    private var backingRequestMethod: ByteArray?
+    private var kmRequestMethod: ByteArray?
     var clientIsWaitingFor100Continue: Boolean
 
     init {
-        backingMaxIncompleteEventSize = maxIncompleteEventSize
+        kmMaxIncompleteEventSize = maxIncompleteEventSize
         if (ourRole !in (listOf(CLIENT, SERVER) as Collection<*>)) {
             throw IllegalArgumentException("expected CLIENT or SERVER, not ${pyRepr(ourRole)}")
         }
@@ -196,13 +196,13 @@ class Connection(
         } else {
             theirRole = CLIENT
         }
-        backingCstate = ConnectionState()
-        backingWriter = getIoObject(this.ourRole, null, WRITERS)
-        backingReader = getIoObject(theirRole, null, READERS)
-        backingReceiveBuffer = ReceiveBuffer()
-        backingReceiveBufferClosed = false
+        kmCstate = ConnectionState()
+        kmWriter = kmGetIoObject(this.ourRole, null, WRITERS)
+        kmReader = kmGetIoObject(theirRole, null, READERS)
+        kmReceiveBuffer = ReceiveBuffer()
+        kmReceiveBufferClosed = false
         theirHttpVersion = null
-        backingRequestMethod = null
+        kmRequestMethod = null
         clientIsWaitingFor100Continue = false
         // State and role tracking
         // Callables for converting data->events or vice-versa given the
@@ -227,21 +227,21 @@ class Connection(
      * See :ref:`state-machine` for details.
      */
     val states: Map<Any, Any>
-        get() = backingCstate.states.toMutableMap()
+        get() = kmCstate.states.toMutableMap()
 
     /**
      * The current state of whichever role we are playing. See
      * :ref:`state-machine` for details.
      */
     val ourState: Any // py name: our_state
-        get() = backingCstate.states.getValue(ourRole)
+        get() = kmCstate.states.getValue(ourRole)
 
     /**
      * The current state of whichever role we are NOT playing. See
      * :ref:`state-machine` for details.
      */
     val theirState: Any // py name: their_state
-        get() = backingCstate.states.getValue(theirRole)
+        get() = kmCstate.states.getValue(theirRole)
 
     // py name: they_are_waiting_for_100_continue
     val theyAreWaitingFor100Continue: Boolean
@@ -259,31 +259,31 @@ class Connection(
      * See :ref:`keepalive-and-pipelining`.
      */
     fun startNextCycle() {
-        val oldStates: MutableMap<Any, Any> = backingCstate.states.toMutableMap()
-        backingCstate.startNextCycle()
-        backingRequestMethod = null
+        val oldStates: MutableMap<Any, Any> = kmCstate.states.toMutableMap()
+        kmCstate.startNextCycle()
+        kmRequestMethod = null
         check(!(clientIsWaitingFor100Continue))
-        respondToStateChanges(oldStates)
+        kmRespondToStateChanges(oldStates)
         // self.their_http_version gets left alone, since it presumably lasts
         // beyond a single request/response cycle
     }
 
     // py name: _process_error
-    private fun processError(role: Any) {
-        val oldStates: MutableMap<Any, Any> = backingCstate.states.toMutableMap()
-        backingCstate.processError(role)
-        respondToStateChanges(oldStates)
+    private fun kmProcessError(role: Any) {
+        val oldStates: MutableMap<Any, Any> = kmCstate.states.toMutableMap()
+        kmCstate.processError(role)
+        kmRespondToStateChanges(oldStates)
     }
 
     // py name: _server_switch_event
-    private fun serverSwitchEvent(event: Event): Any? {
+    private fun kmServerSwitchEvent(event: Event): Any? {
         if (event::class == InformationalResponse::class && (event as InformationalResponse).statusCode == 101) {
-            return SwitchUpgrade
+            return KmSwitchUpgrade
         }
         if (event::class == Response::class) {
             val eventTyped: Response = event as Response
-            if ((SwitchConnect in (backingCstate.pendingSwitchProposals as Collection<*>) && 200 <= eventTyped.statusCode && eventTyped.statusCode < 300)) {
-                return SwitchConnect
+            if ((KmSwitchConnect in (kmCstate.pendingSwitchProposals as Collection<*>) && 200 <= eventTyped.statusCode && eventTyped.statusCode < 300)) {
+                return KmSwitchConnect
             }
         }
         return null
@@ -291,26 +291,26 @@ class Connection(
 
     // All events go through here
     // py name: _process_event
-    private fun processEvent(role: Any, event: Event) {
+    private fun kmProcessEvent(role: Any, event: Event) {
         var currentEvent: Event = event
-        val oldStates: MutableMap<Any, Any> = backingCstate.states.toMutableMap()
+        val oldStates: MutableMap<Any, Any> = kmCstate.states.toMutableMap()
         if (role === CLIENT && currentEvent::class == Request::class) {
             val currentEventTyped: Request = currentEvent as Request
             if (currentEventTyped.method.contentEquals("CONNECT".encodeToByteArray())) {
-                backingCstate.processClientSwitchProposal(SwitchConnect)
+                kmCstate.processClientSwitchProposal(KmSwitchConnect)
             }
             if (getCommaHeader(currentEventTyped.headers, "upgrade".encodeToByteArray()).isNotEmpty()) {
-                backingCstate.processClientSwitchProposal(SwitchUpgrade)
+                kmCstate.processClientSwitchProposal(KmSwitchUpgrade)
             }
         }
         var serverSwitchEvent: Any? = null
         if (role === SERVER) {
-            serverSwitchEvent = serverSwitchEvent(currentEvent)
+            serverSwitchEvent = kmServerSwitchEvent(currentEvent)
         }
-        backingCstate.processEvent(role, currentEvent::class, serverSwitchEvent)
+        kmCstate.processEvent(role, currentEvent::class, serverSwitchEvent)
         if (currentEvent::class == Request::class) {
             val currentEventTyped: Request = currentEvent as Request
-            backingRequestMethod = currentEventTyped.method
+            kmRequestMethod = currentEventTyped.method
         }
         if (role === theirRole && currentEvent::class in listOf(Request::class, Response::class, InformationalResponse::class)) {
             currentEvent = currentEvent
@@ -322,8 +322,8 @@ class Connection(
                     else -> throw IllegalArgumentException("Unexpected variant for .http_version")
                 }
         }
-        if (currentEvent::class in listOf(Request::class, Response::class) && !(keepAlive(currentEvent))) {
-            backingCstate.processKeepAliveDisabled()
+        if (currentEvent::class in listOf(Request::class, Response::class) && !(kmKeepAlive(currentEvent))) {
+            kmCstate.processKeepAliveDisabled()
         }
         if (currentEvent::class == Request::class && hasExpect100Continue((currentEvent as Request))) {
             clientIsWaitingFor100Continue = true
@@ -334,7 +334,7 @@ class Connection(
         if (role === CLIENT && currentEvent::class in listOf(Data::class, EndOfMessage::class)) {
             clientIsWaitingFor100Continue = false
         }
-        respondToStateChanges(oldStates, currentEvent)
+        kmRespondToStateChanges(oldStates, currentEvent)
         // First, pass the event through the state machine to make sure it
         // succeeds.
         // Then perform the updates triggered by it.
@@ -349,10 +349,10 @@ class Connection(
 
     // py name: _get_io_object
     // py parameter: io_dict -> ioDict
-    private fun getIoObject(role: Any, event: Event?, ioDict: Map<Any, Any>): PyVarargCallable? {
-        val state: Any = backingCstate.states.getValue(role)
+    private fun kmGetIoObject(role: Any, event: Event?, ioDict: Map<Any, Any>): PyVarargCallable? {
+        val state: Any = kmCstate.states.getValue(role)
         if (state === SendBody) {
-            val unpackFramingType: List<Any?> = bodyFraming((backingRequestMethod ?: ByteArray(0)), checkNotNull(event))
+            val unpackFramingType: List<Any?> = kmBodyFraming((kmRequestMethod ?: ByteArray(0)), checkNotNull(event))
             if (unpackFramingType.size != 2) {
                 throw IllegalArgumentException("Expected 2 values to unpack")
             }
@@ -375,12 +375,12 @@ class Connection(
     // self._cstate.states to change.
     // py name: _respond_to_state_changes
     // py parameter: old_states -> oldStates
-    private fun respondToStateChanges(oldStates: Map<Any, Any>, event: Event? = null) {
+    private fun kmRespondToStateChanges(oldStates: Map<Any, Any>, event: Event? = null) {
         if (ourState != oldStates.getValue(ourRole)) {
-            backingWriter = getIoObject(ourRole, event, WRITERS)
+            kmWriter = kmGetIoObject(ourRole, event, WRITERS)
         }
         if (theirState != oldStates.getValue(theirRole)) {
-            backingReader = getIoObject(theirRole, event, READERS)
+            kmReader = kmGetIoObject(theirRole, event, READERS)
         }
         // Update reader/writer
     }
@@ -394,7 +394,7 @@ class Connection(
      * See :ref:`switching-protocols` for discussion of why you'd want this.
      */
     val trailingData: List<Any?> // py name: trailing_data
-        get() = listOf(backingReceiveBuffer.bytes(), backingReceiveBufferClosed)
+        get() = listOf(kmReceiveBuffer.bytes(), kmReceiveBufferClosed)
 
     /**
      * Add data to our internal receive buffer.
@@ -436,30 +436,30 @@ class Connection(
      */
     fun receiveData(data: ByteArray) {
         if (data.isNotEmpty()) {
-            if (backingReceiveBufferClosed) {
+            if (kmReceiveBufferClosed) {
                 throw PyRuntimeError("received close, then received more data?")
             }
-            backingReceiveBuffer.iadd(data)
+            kmReceiveBuffer.iadd(data)
         } else {
-            backingReceiveBufferClosed = true
+            kmReceiveBufferClosed = true
         }
     }
 
     // py name: _extract_next_receive_event
-    private fun extractNextReceiveEvent(): Any {
+    private fun kmExtractNextReceiveEvent(): Any {
         val state: Any = theirState
-        if (state === DONE && backingReceiveBuffer.bool()) {
+        if (state === DONE && kmReceiveBuffer.bool()) {
             return PAUSED
         }
         if (state === MightSwitchProtocol || state === SwitchedProtocol) {
             return PAUSED
         }
-        checkNotNull(backingReader)
-        var event: Any? = checkNotNull(backingReader).call(listOf(backingReceiveBuffer))
+        checkNotNull(kmReader)
+        var event: Any? = checkNotNull(kmReader).call(listOf(kmReceiveBuffer))
         if (event == null) {
-            if (!(backingReceiveBuffer.bool()) && backingReceiveBufferClosed) {
-                if ((pyGetAttr(checkNotNull(backingReader), "read_eof") != null)) {
-                    event = pyCall0(pyGetAttr(checkNotNull(backingReader), "read_eof"))
+            if (!(kmReceiveBuffer.bool()) && kmReceiveBufferClosed) {
+                if ((pyGetAttr(checkNotNull(kmReader), "read_eof") != null)) {
+                    event = pyCall0(pyGetAttr(checkNotNull(kmReader), "read_eof"))
                 } else {
                     event = ConnectionClosed()
                 }
@@ -523,23 +523,23 @@ class Connection(
             throw RemoteProtocolError("Can't receive data when peer state is ERROR")
         }
         try {
-            val event: Any = extractNextReceiveEvent()
+            val event: Any = kmExtractNextReceiveEvent()
             if (event !in (listOf(NeedData, PAUSED) as Collection<*>)) {
-                processEvent(theirRole, (event as Event))
+                kmProcessEvent(theirRole, (event as Event))
             }
             if (event === NeedData) {
-                if (backingReceiveBuffer.len() > backingMaxIncompleteEventSize) {
+                if (kmReceiveBuffer.len() > kmMaxIncompleteEventSize) {
                     throw RemoteProtocolError("Receive buffer too long", errorStatusHint = 431)
                 }
-                if (backingReceiveBufferClosed) {
+                if (kmReceiveBufferClosed) {
                     throw RemoteProtocolError("peer unexpectedly closed connection")
                 }
             }
             return event
         } catch (exc: Throwable) {
-            processError(theirRole)
+            kmProcessError(theirRole)
             if (exc is LocalProtocolError) {
-                exc.reraiseAsRemoteProtocolError()
+                exc.kmReraiseAsRemoteProtocolError()
             } else {
                 throw exc
             }
@@ -594,10 +594,10 @@ class Connection(
         try {
             if (currentEvent::class == Response::class) {
                 val currentEventTyped: Response = currentEvent as Response
-                currentEvent = cleanUpResponseHeadersForSending(currentEventTyped)
+                currentEvent = kmCleanUpResponseHeadersForSending(currentEventTyped)
             }
-            val writer: PyVarargCallable? = backingWriter
-            processEvent(ourRole, currentEvent)
+            val writer: PyVarargCallable? = kmWriter
+            kmProcessEvent(ourRole, currentEvent)
             if (currentEvent::class == ConnectionClosed::class) {
                 return null
             } else {
@@ -607,7 +607,7 @@ class Connection(
                 return dataList
             }
         } catch (err: Throwable) {
-            processError(ourRole)
+            kmProcessError(ourRole)
             throw err
         }
         // We want to call _process_event before calling the writer,
@@ -627,7 +627,7 @@ class Connection(
      * :data:`ERROR` -- see :ref:`error-handling` for discussion.
      */
     fun sendFailed() {
-        processError(ourRole)
+        kmProcessError(ourRole)
     }
 
     // When sending a Response, we take responsibility for a few things:
@@ -646,15 +646,15 @@ class Connection(
     // right -- everything downstream just looks at the headers. There are no
     // side channels.
     // py name: _clean_up_response_headers_for_sending
-    private fun cleanUpResponseHeadersForSending(response: Response): Response {
+    private fun kmCleanUpResponseHeadersForSending(response: Response): Response {
         check(response::class == Response::class)
         var headers: Headers = response.headers
         var needClose: Boolean = false
-        var methodForChoosingHeaders: ByteArray = (backingRequestMethod ?: ByteArray(0))
+        var methodForChoosingHeaders: ByteArray = (kmRequestMethod ?: ByteArray(0))
         if (methodForChoosingHeaders.contentEquals("HEAD".encodeToByteArray())) {
             methodForChoosingHeaders = "GET".encodeToByteArray()
         }
-        val unpackFramingType: List<Any?> = bodyFraming(methodForChoosingHeaders, response)
+        val unpackFramingType: List<Any?> = kmBodyFraming(methodForChoosingHeaders, response)
         if (unpackFramingType.size != 2) {
             throw IllegalArgumentException("Expected 2 values to unpack")
         }
@@ -663,14 +663,14 @@ class Connection(
             headers = setCommaHeader(headers, "content-length".encodeToByteArray(), mutableListOf())
             if (theirHttpVersion == null || pyBytesCompare(checkNotNull(theirHttpVersion), "1.1".encodeToByteArray()) < 0) {
                 headers = setCommaHeader(headers, "transfer-encoding".encodeToByteArray(), mutableListOf())
-                if (!backingRequestMethod.contentEquals("HEAD".encodeToByteArray())) {
+                if (!kmRequestMethod.contentEquals("HEAD".encodeToByteArray())) {
                     needClose = true
                 }
             } else {
                 headers = setCommaHeader(headers, "transfer-encoding".encodeToByteArray(), listOf("chunked".encodeToByteArray()))
             }
         }
-        if (!(backingCstate.keepAlive) || needClose) {
+        if (!(kmCstate.keepAlive) || needClose) {
             val connection: PyBytesSet = PyBytesSet(getCommaHeader(headers, "connection".encodeToByteArray()))
             connection.remove("keep-alive".encodeToByteArray())
             connection.add("close".encodeToByteArray())

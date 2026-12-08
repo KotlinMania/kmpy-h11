@@ -54,12 +54,12 @@ struct KmpyH11ExportTests {
             headers: reqHeaders,
             target: makeKotlinBytes("/index.html"),
             httpVersion: makeKotlinBytes("1.1"),
-            parsed: false
+            kmParsed: false
         )
         let reqWire = client.send(event: req)
         #expect(reqWire != nil)
         let eomWire = client.send(
-            event: ExportedKotlinPackages.io.github.kotlinmania.h11.EndOfMessage(headers: emptyHeaders, parsed: false)
+            event: ExportedKotlinPackages.io.github.kotlinmania.h11.EndOfMessage(headers: emptyHeaders, kmParsed: false)
         )
         #expect(eomWire != nil)
 
@@ -85,7 +85,7 @@ struct KmpyH11ExportTests {
             statusCode: 200,
             httpVersion: makeKotlinBytes("1.1"),
             reason: makeKotlinBytes("OK"),
-            parsed: false
+            kmParsed: false
         )
         let respWire = server.send(event: resp)
         let bodyWire = server.send(

@@ -72,9 +72,9 @@ val CONTENT_LENGTH_MAX_DIGITS: Int = 20 // allow up to 1 billion TB - 1
 // methods.
 //
 // Maybe a dict-of-lists would be better?
-private val contentLengthRe: PyBytesRegex = PyBytesRegex("[0-9]+".encodeToByteArray())
+private val kmContentLengthRe: PyBytesRegex = PyBytesRegex("[0-9]+".encodeToByteArray())
 
-private val fieldNameRe: PyBytesRegex =
+private val kmFieldNameRe: PyBytesRegex =
     PyBytesRegex(
         run {
             val encStr: String = fieldName
@@ -88,7 +88,7 @@ private val fieldNameRe: PyBytesRegex =
         },
     )
 
-private val fieldValueRe: PyBytesRegex =
+private val kmFieldValueRe: PyBytesRegex =
     PyBytesRegex(
         run {
             val encStr: String = fieldValue
@@ -128,23 +128,23 @@ private val fieldValueRe: PyBytesRegex =
 class Headers(
     fullItems: List<List<ByteArray>>,
 ) : Iterable<List<ByteArray>> {
-    internal var backingFullItems: List<List<ByteArray>> = fullItems
+    internal var kmFullItems: List<List<ByteArray>> = fullItems
 
     // py name: __bool__
-    fun bool(): Boolean = backingFullItems.isNotEmpty()
+    fun bool(): Boolean = kmFullItems.isNotEmpty()
 
     // py name: __eq__
     override fun equals(other: Any?): Boolean = this.toMutableList().let { l -> pyAsIterable(other).toMutableList().let { r -> l.size == r.size && l.indices.all { i -> ((r[i] as? List<*>) ?: (r[i] as? Pair<*, *>)?.let { listOf(it.first, it.second) })?.let { rl -> l[i].size == rl.size && l[i].indices.all { j -> rl[j].let { rv -> (rv is ByteArray && l[i][j].contentEquals(rv)) || (rv is PyByteArray && rv.contentEquals(l[i][j])) } } } == true } } } // type: ignore
 
     // py name: __len__
-    fun len(): Int = backingFullItems.size
+    fun len(): Int = kmFullItems.size
 
     // py name: __repr__
     fun repr(): String = "<Headers(${pyRepr(this.toMutableList())})>"
 
     // py name: __getitem__
     operator fun get(idx: Int): List<ByteArray> {
-        val unpackName: List<ByteArray> = backingFullItems[idx]
+        val unpackName: List<ByteArray> = kmFullItems[idx]
         if (unpackName.size != 3) {
             throw IllegalArgumentException("Expected 3 values to unpack")
         }
@@ -155,7 +155,7 @@ class Headers(
     }
 
     // py name: raw_items
-    fun rawItems(): List<List<ByteArray>> = backingFullItems.map { entry -> listOf(entry[0], entry[2]) }
+    fun rawItems(): List<List<ByteArray>> = kmFullItems.map { entry -> listOf(entry[0], entry[2]) }
 
     override fun iterator(): Iterator<List<ByteArray>> = (0 until len()).map { get(it) }.iterator()
 }
@@ -163,8 +163,8 @@ class Headers(
 typealias HeaderTypes = Any
 
 // py name: normalize_and_validate
-// py parameter: _parsed -> parsed
-fun normalizeAndValidate(headers: Any, parsed: Boolean = false): Headers {
+// py parameter: _parsed -> kmParsed
+fun normalizeAndValidate(headers: Any, kmParsed: Boolean = false): Headers {
     val newHeaders: MutableList<List<ByteArray>> = mutableListOf()
     var seenContentLength: Any? = null
     var sawTransferEncoding: Boolean = false
@@ -172,11 +172,11 @@ fun normalizeAndValidate(headers: Any, parsed: Boolean = false): Headers {
         val entryPair = pyUnpackPair(entry)
         var name: Any? = entryPair.first
         var value: Any? = entryPair.second
-        if (!(parsed)) {
+        if (!(kmParsed)) {
             name = bytesify(checkNotNull(name))
             value = bytesify(checkNotNull(value))
-            validate(fieldNameRe, name, "Illegal header name {!r}", name)
-            validate(fieldValueRe, value, "Illegal header value {!r}", value)
+            validate(kmFieldNameRe, name, "Illegal header name {!r}", name)
+            validate(kmFieldValueRe, value, "Illegal header value {!r}", value)
         }
         check(name is ByteArray)
         check(value is ByteArray)
@@ -195,7 +195,7 @@ fun normalizeAndValidate(headers: Any, parsed: Boolean = false): Headers {
                 throw LocalProtocolError("conflicting Content-Length headers")
             }
             value = lengths.pop()
-            validate(contentLengthRe, value, "bad Content-Length")
+            validate(kmContentLengthRe, value, "bad Content-Length")
             if (value.size > CONTENT_LENGTH_MAX_DIGITS) {
                 throw LocalProtocolError("bad Content-Length")
             }
@@ -234,7 +234,7 @@ fun normalizeAndValidate(headers: Any, parsed: Boolean = false): Headers {
 // py name: get_comma_header
 fun getCommaHeader(headers: Headers, name: ByteArray): List<ByteArray> {
     val out: MutableList<ByteArray> = mutableListOf()
-    for (entry in headers.backingFullItems) {
+    for (entry in headers.kmFullItems) {
         val foundName = entry[1]
         var foundRawValue: ByteArray = entry[2]
         if (foundName.contentEquals(name)) {
@@ -290,7 +290,7 @@ fun getCommaHeader(headers: Headers, name: ByteArray): List<ByteArray> {
 // py parameter: new_values -> newValues
 fun setCommaHeader(headers: Headers, name: ByteArray, newValues: List<ByteArray>): Headers {
     val newHeaders: MutableList<List<ByteArray>> = mutableListOf()
-    for (entry in headers.backingFullItems) {
+    for (entry in headers.kmFullItems) {
         val foundRawName = entry[0]
         val foundName = entry[1]
         val foundRawValue = entry[2]
