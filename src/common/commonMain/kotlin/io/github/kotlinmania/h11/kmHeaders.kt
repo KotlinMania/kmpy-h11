@@ -77,7 +77,7 @@ private val kmContentLengthRe: PyBytesRegex = PyBytesRegex("[0-9]+".encodeToByte
 private val kmFieldNameRe: PyBytesRegex =
     PyBytesRegex(
         run {
-            val encStr: String = fieldName
+            val encStr: String = token
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {

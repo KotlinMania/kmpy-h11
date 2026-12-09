@@ -20,6 +20,7 @@ package io.github.kotlinmania.h11
 // - a reader
 // - or, for body readers, a dict of per-framing reader factories
 
+import io.github.kotlinmania.kmpy.lang.PyBigInt
 import io.github.kotlinmania.kmpy.lang.PyByteArray
 import io.github.kotlinmania.kmpy.lang.PyBytesMatch
 import io.github.kotlinmania.kmpy.lang.PyBytesRegex
@@ -326,7 +327,7 @@ class ChunkedReader :
             }
             val matches: Map<String, ByteArray> = validate(chunkHeaderRe, chunkHeader.toByteArray(), "illegal chunk header: {!r}", chunkHeader)
             // XX FIXME: we discard chunk extensions. Does anyone care?
-            kmBytesInChunk = pyBytesDecode(matches.getValue("chunk_size"), "ascii").toInt(16)
+            kmBytesInChunk = PyBigInt.of(pyBytesDecode(matches.getValue("chunk_size"), "ascii"), 16).toInt()
             if (kmBytesInChunk == 0) {
                 kmReadingTrailer = true
                 return this(buf)

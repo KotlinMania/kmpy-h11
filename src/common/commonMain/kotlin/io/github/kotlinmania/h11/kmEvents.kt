@@ -18,7 +18,7 @@ import io.github.kotlinmania.kmpy.lang.pyRepr
 val methodRe: PyBytesRegex =
     PyBytesRegex(
         run {
-            val encStr: String = method
+            val encStr: String = token
             ByteArray(encStr.length) { encIdx ->
                 val encCode = encStr[encIdx].code
                 if (encCode > 127) {
@@ -175,9 +175,6 @@ open class KmResponseBase(
         if (!(kmParsed)) {
             this.reason = bytesify(reason)
             this.httpVersion = bytesify(httpVersion)
-            if (false) {
-                throw LocalProtocolError("status code must be integer")
-            }
             // Because IntEnum objects are instances of int, but aren't
             // duck-compatible (sigh), see gh-72.
             this.statusCode = statusCode

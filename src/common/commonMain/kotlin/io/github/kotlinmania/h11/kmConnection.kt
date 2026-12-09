@@ -318,11 +318,13 @@ class Connection(
         if (role === theirRole && currentEvent::class in listOf(Request::class, Response::class, InformationalResponse::class)) {
             currentEvent = currentEvent
             theirHttpVersion =
-                when (currentEvent) {
-                    is Request -> currentEvent.httpVersion
-                    is Response -> currentEvent.httpVersion
-                    is InformationalResponse -> currentEvent.httpVersion
-                    else -> throw IllegalArgumentException("Unexpected variant for .http_version")
+                currentEvent.let { unionRecv ->
+                    when (unionRecv) {
+                        is Request -> unionRecv.httpVersion
+                        is Response -> unionRecv.httpVersion
+                        is InformationalResponse -> unionRecv.httpVersion
+                        else -> throw IllegalArgumentException("Unexpected variant for .http_version")
+                    }
                 }
         }
         // Keep alive handling
@@ -361,7 +363,7 @@ class Connection(
             }
             val framingType: String = (unpackFramingType[0] as String)
             val args: Any = (unpackFramingType[1] as Any)
-            return pyAsVarargCallable(pyCallVararg((ioDict.getValue(SendBody) as Map<*, *>)[framingType], (args as List<Any?>))) // type: ignore[index]
+            return pyAsVarargCallable(pyCallVararg(ioDict.getValue(SendBody).let<Any?, Map<*, *>> { pyMap -> pyMap as Map<*, *> }[framingType], (args as List<Any?>))) // type: ignore[index]
         } else {
             // General case: the io_dict just has the appropriate reader/writer
             // for this state

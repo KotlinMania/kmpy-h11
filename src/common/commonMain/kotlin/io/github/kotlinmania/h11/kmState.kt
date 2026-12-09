@@ -117,6 +117,7 @@ package io.github.kotlinmania.h11
 
 import io.github.kotlinmania.kmpy.lang.pyAttrName
 import io.github.kotlinmania.kmpy.lang.pyRepr
+import kotlin.reflect.KClass
 // Everything in __all__ gets re-exported as part of the h11 public API.
 
 object CLIENT : Sentinel()
@@ -244,7 +245,7 @@ class ConnectionState {
             currentEventType = currentEventType
             throw LocalProtocolError(
                 run {
-                    val posArgs = listOf<Any?>(pyAttrName(currentEventType), role, backingMutableStates.getValue(role))
+                    val posArgs = listOf<Any?>(((currentEventType as? KClass<*>)?.simpleName ?: pyAttrName(currentEventType)), role, backingMutableStates.getValue(role))
                     val kwArgs = emptyMap<String, Any?>()
                     var autoIdx = 0
                     val tmpl = "can't handle event type {} when role={} and state={}"
